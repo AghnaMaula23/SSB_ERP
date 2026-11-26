@@ -7,6 +7,7 @@ import { FINANCE_TABS } from '../utils/financeRoute.js';
 const RAIL_ITEMS = [
   { key: 'approvals', label: 'Approvals', icon: '✅', route: 'finance/approvals' },
   { key: 'upah', label: 'Gaji & Upah', icon: '👷', route: 'finance/upah' },
+  { key: 'karyawan', label: 'Data Karyawan', icon: '🪪', route: 'finance/karyawan' },
   { key: 'kas-alat', label: 'Buku Kas Alat', icon: '📒', route: 'finance/kas-alat' },
   { key: 'coa', label: 'Chart of Accounts', icon: '🗂️', route: 'finance/coa' },
   { key: 'gl', label: 'General Ledger', icon: '📚', route: 'finance/gl' },

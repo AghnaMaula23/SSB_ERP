@@ -235,7 +235,7 @@ const swaggerSpec = {
     { name: 'Journal Entries', description: 'Jurnal otomatis dari aksi sumber (tanpa input bebas), buku besar, neraca saldo — F1–F3, F7, F24–F25' },
     { name: 'Accounting Periods', description: 'Tutup buku bulanan; tanggal jurnal = tanggal kejadian — F3' },
     { name: 'Manual Expenses', description: 'Pengeluaran Finance yang belum punya modul sendiri — F9' },
-    { name: 'Employees', description: 'Master karyawan tetap (Admin) + riwayat gaji pokok (Finance) — F26, F29' },
+    { name: 'Employees', description: 'Master karyawan tetap (Admin & Finance) + riwayat gaji pokok (Finance) — F26, F29' },
     { name: 'Payroll', description: 'Payroll bulanan karyawan tetap — F27–F28' }
   ],
 
@@ -2958,8 +2958,8 @@ const swaggerSpec = {
         responses: { 200: { description: 'Paginated' } },
       },
       post: {
-        tags: ['Employees'], summary: 'Tambah karyawan (Admin)',
-        description: 'Permission: employee:create (Admin). `employeeCode` dibuat sistem EMP-NNNN (dikirim → 400). Rekening = acuan transfer di luar sistem.',
+        tags: ['Employees'], summary: 'Tambah karyawan (Admin/Finance)',
+        description: 'Permission: employee:create (Admin & Finance). `employeeCode` dibuat sistem EMP-NNNN (dikirim → 400). Rekening = acuan transfer di luar sistem.',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['fullName', 'department', 'joinDate'], properties: {
           fullName: { type: 'string' }, department: { type: 'string', enum: ['kantor', 'finance', 'divisi_alat', 'lapangan'] }, positionName: { type: 'string' },
           joinDate: { type: 'string', format: 'date' }, bankName: { type: 'string' }, accountNumber: { type: 'string' }, accountName: { type: 'string' }, notes: { type: 'string' },
@@ -2970,7 +2970,7 @@ const swaggerSpec = {
     '/employees/{id}': {
       get: { tags: ['Employees'], summary: 'Detail karyawan', description: 'Permission: employee:read. Pemegang `compensation:read` juga menerima `currentCompensation`.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'Detail' }, 404: { description: 'Tidak ditemukan' } } },
-      put: { tags: ['Employees'], summary: 'Ubah karyawan / catat keluar (Admin)', description: 'Permission: employee:update. Field sama dengan POST + `endDate` & `endReason` (karyawan keluar; `endDate` ≥ `joinDate`). Tidak ada hapus — keluar = isi `endDate`.',
+      put: { tags: ['Employees'], summary: 'Ubah karyawan / catat keluar (Admin/Finance)', description: 'Permission: employee:update. Field sama dengan POST + `endDate` & `endReason` (karyawan keluar; `endDate` ≥ `joinDate`). Tidak ada hapus — keluar = isi `endDate`.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { endDate: { type: 'string', format: 'date', nullable: true }, endReason: { type: 'string' } } } } } },
         responses: { 200: { description: 'Diubah' }, 400: { description: 'Validasi' } } },

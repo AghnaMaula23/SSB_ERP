@@ -276,8 +276,8 @@ const ROLE_PERMISSIONS = {
     'income:read', 'income:verify', 'income-payment:create',
     // Finance memutuskan klaim pendapatan alat — cash-in Kas Alat + jurnal alokasi
     'equipment-claim:read', 'equipment-claim:approve',
-    // Finance menggaji karyawan tetap: baca master (dikelola Admin), tetapkan gaji, payroll + jurnal
-    'employee:read', 'compensation:read', 'compensation:create', 'payroll:read', 'payroll:create', 'payroll:pay'],
+    // Finance menggaji karyawan tetap: master karyawan (dikelola bersama Admin), gaji, payroll + jurnal
+    'employee:read', 'employee:create', 'employee:update', 'compensation:read', 'compensation:create', 'payroll:read', 'payroll:create', 'payroll:pay'],
   // Divisi Alat pemilik master alat; workhour hariannya diinput Lapangan
   divisi_alat: [
     'equipment:read', 'equipment:create', 'equipment:update', 'equipment:delete',

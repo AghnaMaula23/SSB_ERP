@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import FormPage, { Field, FormError, InfoCard, SectionDivider } from '../../project/components/FormPage.jsx';
 import { EmptyPanel, LoadingPanel } from '../../project/components/ProjectUi.jsx';
-import { fieldErrorsFrom, todayIso } from '../../project/utils/projectFormat.js';
+import { fieldErrorsFrom, formatCurrency, formatDate, todayIso } from '../../project/utils/projectFormat.js';
 import { useRecord } from '../../../lapangan/hooks/useFieldData.js';
 import { hasPermission } from '../../../../services/permissions.js';
 import { createEmployee, getEmployee, updateEmployee } from '../../../finance/services/financeService.js';
@@ -9,7 +9,7 @@ import { DEPARTMENTS } from '../utils/employeeRoute.js';
 
 const TEXT = ['fullName', 'positionName', 'bankName', 'accountNumber', 'accountName', 'notes'];
 
-function EmployeeForm({ initial, onCancel, onSaved }) {
+function EmployeeForm({ initial, basePath, onCancel, onSaved }) {
   const isEdit = Boolean(initial);
   const canSave = hasPermission(isEdit ? 'employee:update' : 'employee:create');
   const [form, setForm] = useState({
@@ -47,7 +47,7 @@ function EmployeeForm({ initial, onCancel, onSaved }) {
 
   return (
     <FormPage
-      breadcrumb={[{ label: 'Master Karyawan', href: '#/admin/employees' }, { label: isEdit ? initial.employeeCode : 'Tambah Karyawan' }]}
+      breadcrumb={[{ label: 'Master Karyawan', href: `#/${basePath}` }, { label: isEdit ? initial.employeeCode : 'Tambah Karyawan' }]}
       icon="🪪"
       title={isEdit ? initial.fullName : 'Tambah Karyawan'}
       subtitle={isEdit ? `${initial.employeeCode}${initial.user ? ` · akun ${initial.user.username}` : ''}` : 'Kode EMP- dibuat sistem.'}
@@ -58,7 +58,12 @@ function EmployeeForm({ initial, onCancel, onSaved }) {
       aside={(
         <InfoCard title="Aturan karyawan">
           <p>Karyawan tidak dihapus. Karyawan keluar = isi tanggal keluar; ia tidak masuk payroll setelah bulan itu.</p>
-          <p>Gaji pokok ditetapkan Finance di menu Gaji &amp; Upah. Rekening hanya acuan transfer.</p>
+          {initial?.currentCompensation !== undefined && (
+            <p><strong>Gaji pokok berlaku:</strong> {initial.currentCompensation
+              ? `${formatCurrency(initial.currentCompensation.baseSalary)} sejak ${formatDate(initial.currentCompensation.effectiveStartDate)}`
+              : 'belum ditetapkan'}</p>
+          )}
+          <p>Gaji pokok ditetapkan Finance di menu Gaji &amp; Upah. Rekening dipakai Finance sebagai tujuan transfer gaji.</p>
           <p>Akun login ditautkan dari Manajemen Akun (super_admin).</p>
         </InfoCard>
       )}
@@ -92,9 +97,9 @@ function EmployeeForm({ initial, onCancel, onSaved }) {
   );
 }
 
-export default function EmployeeFormPage({ employeeId, onCancel, onSaved }) {
+export default function EmployeeFormPage({ employeeId, basePath = 'admin/employees', onCancel, onSaved }) {
   const { data, error } = useRecord(() => (employeeId ? getEmployee(employeeId) : Promise.resolve(null)), employeeId || 'new');
   if (error) return <EmptyPanel icon="🔎" title="Karyawan tidak bisa dimuat">{error}</EmptyPanel>;
   if (employeeId && !data) return <LoadingPanel>Memuat karyawan...</LoadingPanel>;
-  return <EmployeeForm initial={data} onCancel={onCancel} onSaved={onSaved} />;
+  return <EmployeeForm initial={data} basePath={basePath} onCancel={onCancel} onSaved={onSaved} />;
 }

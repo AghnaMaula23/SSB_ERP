@@ -6,7 +6,7 @@ const controller = require('./employee.controller.js');
 const { DEPARTMENTS } = require('./employee.service.js');
 
 // ============================================================
-// Master karyawan tetap — Admin (plan Finance 5d, F26). Gaji di /employee-compensations.
+// Master karyawan tetap — Admin & Finance (plan Finance 5d, F26; Finance ikut CRUD 26 Nov 2026). Gaji di /employee-compensations.
 // ============================================================
 
 const router = Router();

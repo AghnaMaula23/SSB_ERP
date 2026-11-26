@@ -978,3 +978,10 @@ dan sudah tercatat di swagger.
 Aditif: `POST /api/chart-of-accounts` (`coa:create`) dan `PUT /api/chart-of-accounts/:id` (`coa:update`), plus field
 `isSystem` di daftar akun. Akun sistem (dipakai jurnal otomatis) tidak bisa diubah — tampilkan terkunci. Kode & jenis
 akun terkunci begitu akun dipakai jurnal (409); tidak ada hapus, hanya nonaktifkan. Plan Finance 8a.
+
+## E37. Data karyawan dikelola bersama Admin & Finance (26 November 2026)
+
+Tanpa perubahan bentuk API: role Finance kini memegang `employee:create` dan `employee:update` (perlu `db:seed`).
+Menu **Data Karyawan** di Divisi Finance (`#/finance/karyawan[/new|/:id]`) memakai ulang layar Master Karyawan Admin
+(prop `basePath`); daftar menampilkan rekening, detail menampilkan gaji pokok berlaku bila `currentCompensation` ada
+(menurut permission, F29). Pendahulu fitur kasbon karyawan (branch `feature/wages-and-debts`).
