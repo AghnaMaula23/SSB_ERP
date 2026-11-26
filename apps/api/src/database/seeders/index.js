@@ -154,13 +154,17 @@ const PERMISSIONS = [
   // Payroll karyawan tetap (plan Finance G6). Admin mengelola master karyawan; nominal gaji
   // hanya Finance + super_admin (F29 — super_admin lewat kebijakan :read)
   { module: 'employee',     action: 'read',   label: 'Lihat master karyawan tetap (tanpa nominal gaji)' },
-  { module: 'employee',     action: 'create', label: 'Tambah karyawan tetap (Admin)' },
-  { module: 'employee',     action: 'update', label: 'Ubah data karyawan & catat karyawan keluar (Admin)' },
+  { module: 'employee',     action: 'create', label: 'Tambah karyawan tetap (Admin & Finance)' },
+  { module: 'employee',     action: 'update', label: 'Ubah data karyawan & catat karyawan keluar (Admin & Finance)' },
   { module: 'compensation', action: 'read',   label: 'Lihat riwayat gaji pokok karyawan' },
   { module: 'compensation', action: 'create', label: 'Tetapkan gaji pokok baru karyawan (Finance)' },
   { module: 'payroll',      action: 'read',   label: 'Lihat payroll bulanan karyawan tetap' },
   { module: 'payroll',      action: 'create', label: 'Buat, susun komponen, finalisasi, dan batalkan payroll (Finance)' },
   { module: 'payroll',      action: 'pay',    label: 'Tandai payroll dibayar & void (Finance) — menjurnal beban gaji' },
+  // Kasbon karyawan tetap (26 Nov 2026): Admin mengajukan, Finance menyetujui = dana cair
+  { module: 'cash-advance', action: 'read',    label: 'Lihat kasbon karyawan dan sisa utangnya' },
+  { module: 'cash-advance', action: 'create',  label: 'Ajukan dan batalkan kasbon karyawan (Admin)' },
+  { module: 'cash-advance', action: 'approve', label: 'Setujui/tolak/void kasbon (Finance) — menjurnal piutang karyawan' },
 ];
 
 // Kategori kas Divisi Alat. Data master, bukan data demo — sistem tidak bisa
@@ -246,6 +250,8 @@ const ROLE_PERMISSIONS = {
     'income:read', 'income:create',
     // Admin pemilik master karyawan tetap (F26) — TANPA compensation/payroll: nominal gaji milik Finance (F29)
     'employee:read', 'employee:create', 'employee:update',
+    // Admin mengajukan kasbon karyawan — keputusan & pencairan milik Finance
+    'cash-advance:read', 'cash-advance:create',
   ],
   // Finance hanya menyentuh sisi persetujuan dana, bukan operasional alat
   // `cash:read` dipakai layar approval untuk menampilkan proyeksi saldo setelah
@@ -277,7 +283,9 @@ const ROLE_PERMISSIONS = {
     // Finance memutuskan klaim pendapatan alat — cash-in Kas Alat + jurnal alokasi
     'equipment-claim:read', 'equipment-claim:approve',
     // Finance menggaji karyawan tetap: master karyawan (dikelola bersama Admin), gaji, payroll + jurnal
-    'employee:read', 'employee:create', 'employee:update', 'compensation:read', 'compensation:create', 'payroll:read', 'payroll:create', 'payroll:pay'],
+    'employee:read', 'employee:create', 'employee:update', 'compensation:read', 'compensation:create', 'payroll:read', 'payroll:create', 'payroll:pay',
+    // Finance memutuskan kasbon (= mencairkan, bukti wajib) — tidak mengajukan
+    'cash-advance:read', 'cash-advance:approve'],
   // Divisi Alat pemilik master alat; workhour hariannya diinput Lapangan
   divisi_alat: [
     'equipment:read', 'equipment:create', 'equipment:update', 'equipment:delete',

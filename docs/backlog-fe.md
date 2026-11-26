@@ -985,3 +985,13 @@ Tanpa perubahan bentuk API: role Finance kini memegang `employee:create` dan `em
 Menu **Data Karyawan** di Divisi Finance (`#/finance/karyawan[/new|/:id]`) memakai ulang layar Master Karyawan Admin
 (prop `basePath`); daftar menampilkan rekening, detail menampilkan gaji pokok berlaku bila `currentCompensation` ada
 (menurut permission, F29). Pendahulu fitur kasbon karyawan (branch `feature/wages-and-debts`).
+
+## E38. Kasbon karyawan tetap (26 November 2026)
+
+Baru: `/api/cash-advances` (swagger tag Cash Advances, plan Finance F30–F34). Layar sudah dibuat:
+- Admin: menu **Kasbon** (`#/admin/kasbon[/new|/:id]`) — ajukan, pantau sisa utang, batalkan selama `submitted`.
+- Finance: tab **Kasbon** di Approvals (setuju = cair: tanggal cair + bukti wajib 1–10; tolak; void) dan menu
+  **Kasbon** (`#/finance/kasbon`, daftar + filter belum lunas).
+- Payroll: komponen ber-`cashAdvance` adalah potongan kasbon yang disusun sistem — tampil terkunci, JANGAN dikirim
+  ulang lewat `PUT /payrolls/:id/items/:itemId/components`. Finalisasi bisa 409 "tarik ulang" bila kasbon berubah.
+Plafon (gaji pokok) hanya tampil bila ada `limit` di detail (pemegang `compensation:read`).

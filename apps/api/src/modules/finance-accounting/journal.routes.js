@@ -15,7 +15,7 @@ const router = Router();
 router.use(authenticate);
 
 const SOURCE_TYPES = ['income_record', 'income_payment', 'equipment_income_claim', 'material_request', 'field_expense_report',
-  'labor_payment_proof', 'payroll', 'manual_expense', 'journal_adjustment', 'opening_balance'];
+  'labor_payment_proof', 'payroll', 'manual_expense', 'cash_advance', 'journal_adjustment', 'opening_balance'];
 const idParam = param('id').isInt({ min: 1 }).withMessage('ID tidak valid').toInt();
 const intQuery = (field) => query(field).optional().isInt({ min: 1 }).withMessage(`${field} tidak valid`);
 

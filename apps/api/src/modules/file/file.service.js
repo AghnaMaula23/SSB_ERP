@@ -54,6 +54,11 @@ const OWNERS = [
     find: (fileId) => prisma.financeManualExpenseFile.findUnique({ where: { fileId }, select: { id: true } }),
   },
   {
+    prefix: 'cash-advance-proofs',
+    permission: 'cash-advance:read',
+    find: (fileId) => prisma.cashAdvanceFile.findUnique({ where: { fileId }, select: { id: true } }),
+  },
+  {
     prefix: 'payroll-payment-proofs',
     permission: 'payroll:read',
     find: (fileId) => prisma.payrollPaymentFile.findUnique({ where: { fileId }, select: { id: true } }),

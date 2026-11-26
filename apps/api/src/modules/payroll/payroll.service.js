@@ -7,6 +7,7 @@ const { toNumber, toDateOnly, shapeActor, ACTOR_SELECT } = require('../../utils/
 const fileService = require('../file/file.service.js');
 const { postJournal, reverseJournal } = require('../finance-accounting/journal.service.js');
 const { ACCOUNTS } = require('../finance-accounting/accounts.js');
+const { lockEmployeeAdvances, RESERVING_PAYROLL_STATUSES } = require('../cash-advance/cash-advance.service.js');
 
 // ============================================================
 // PAYROLL BULANAN KARYAWAN TETAP (docs/claude_knowledge/plan-divisi-finance.md F27–F28, 3c).
@@ -19,6 +20,12 @@ const { ACCOUNTS } = require('../finance-accounting/accounts.js');
 // Total TIDAK disimpan — dihitung dari komponen (`totalsOf`). Gaji Pokok = komponen
 // is_system yang dibuat dari gaji berlaku karyawan; komponen manual hanya selama draft.
 // Pajak/BPJS tidak dihitung (F27): Finance mencatatnya sebagai potongan manual.
+//
+// Kasbon (F33): komponen potongan ber-`cash_advance_id`, disusun SISTEM setiap payroll
+// dibuat/ditarik ulang/komponen manualnya diganti — kasbon approved yang cair ≤ akhir bulan
+// dipotong LUNAS, dibatasi gaji bersih sebelum kasbon (sisanya ke payroll berikutnya).
+// Finalisasi ditolak kalau susunan itu sudah basi. Jurnal bayar: Dr Beban Gaji (bersih +
+// kasbon) / Cr Piutang Karyawan (kasbon) / Cr Kas (bersih).
 //
 // Karyawan ikut payroll bulan M = aktif di bulan itu (join_date ≤ akhir bulan, end_date
 // kosong atau ≥ awal bulan) DAN punya gaji berlaku pada akhir bulan. Yang aktif tanpa
@@ -54,7 +61,7 @@ const DETAIL_INCLUDE = {
   items: {
     include: {
       employee: { select: EMPLOYEE_SELECT },
-      components: { orderBy: [{ isSystem: 'desc' }, { id: 'asc' }] },
+      components: { include: { cashAdvance: { select: { id: true, advanceCode: true } } }, orderBy: [{ isSystem: 'desc' }, { id: 'asc' }] },
     },
     orderBy: { employee: { fullName: 'asc' } },
   },
@@ -123,6 +130,7 @@ const shapeItem = (item) => {
     compensationId: item.compensationId,
     components: item.components.map((c) => ({
       id: c.id, componentType: c.componentType, componentName: c.componentName, amount: toNumber(c.amount), isSystem: c.isSystem, notes: c.notes,
+      cashAdvance: c.cashAdvance ?? null,
     })),
     earnings,
     deductions,
@@ -207,6 +215,81 @@ const createItem = (tx, payrollId, { employee, compensation }) => tx.payrollItem
   },
 });
 
+// ============================================================
+// Potongan kasbon (F33) — disusun sistem, tidak pernah dari input klien
+// ============================================================
+
+const advanceComponentName = (code) => `Potongan Kasbon ${code}`;
+
+/**
+ * Susunan potongan kasbon untuk `items` (dengan komponen): Map(itemId → [{ cashAdvanceId,
+ * advanceCode, amount }]). Mengunci baris karyawan (lockEmployeeAdvances) supaya tidak
+ * berbalapan dengan persetujuan/void kasbon. Yang sudah terpesan payroll LAIN yang masih
+ * aktif tidak dipotong dua kali.
+ */
+const planAdvanceDeductions = async (tx, payroll, items) => {
+  const plan = new Map(items.map((i) => [i.id, []]));
+  if (!items.length) return plan;
+  await lockEmployeeAdvances(tx, items.map((i) => i.employeeId));
+  const advances = await tx.cashAdvance.findMany({
+    where: { employeeId: { in: items.map((i) => i.employeeId) }, status: 'approved', disbursementDate: { lte: monthEnd(payroll.payrollYear, payroll.payrollMonth) } },
+    select: { id: true, advanceCode: true, employeeId: true, amount: true },
+    orderBy: [{ disbursementDate: 'asc' }, { id: 'asc' }],
+  });
+  if (!advances.length) return plan;
+  const reservedRows = await tx.$queryRaw`
+    SELECT c.cash_advance_id AS id, SUM(c.amount) AS amount
+    FROM payroll_item_components c
+    JOIN payroll_items i ON i.id = c.payroll_item_id
+    JOIN payrolls p ON p.id = i.payroll_id
+    WHERE c.cash_advance_id = ANY(${advances.map((a) => a.id)}::int[])
+      AND p.status::text = ANY(${RESERVING_PAYROLL_STATUSES}::text[]) AND p.id <> ${payroll.id}
+    GROUP BY c.cash_advance_id`;
+  const reserved = new Map(reservedRows.map((r) => [r.id, toNumber(r.amount)]));
+
+  for (const item of items) {
+    const manual = item.components.filter((c) => c.cashAdvanceId === null);
+    let available = round2(manual.reduce((s, c) => s + (c.componentType === 'earning' ? 1 : -1) * toNumber(c.amount), 0));
+    for (const adv of advances.filter((a) => a.employeeId === item.employeeId)) {
+      const take = round2(Math.min(toNumber(adv.amount) - (reserved.get(adv.id) ?? 0), available));
+      if (take <= 0) continue;
+      plan.get(item.id).push({ cashAdvanceId: adv.id, advanceCode: adv.advanceCode, amount: take });
+      available = round2(available - take);
+    }
+  }
+  return plan;
+};
+
+/** Tulis ulang potongan kasbon item-item payroll (draft) sesuai susunan terbaru. */
+const syncAdvanceDeductions = async (tx, payroll, itemIds = null) => {
+  const items = await tx.payrollItem.findMany({ where: { payrollId: payroll.id, ...(itemIds && { id: { in: itemIds } }) }, include: { components: true } });
+  const plan = await planAdvanceDeductions(tx, payroll, items);
+  await tx.payrollItemComponent.deleteMany({ where: { payrollItemId: { in: items.map((i) => i.id) }, cashAdvanceId: { not: null } } });
+  const rows = [...plan].flatMap(([payrollItemId, list]) => list.map((d) => ({
+    payrollItemId, componentType: 'deduction', componentName: advanceComponentName(d.advanceCode), amount: d.amount, cashAdvanceId: d.cashAdvanceId, isSystem: false,
+  })));
+  if (rows.length) await tx.payrollItemComponent.createMany({ data: rows });
+};
+
+/** Tolak finalisasi kalau kasbon berubah (cair/void/payroll lain batal) sejak susunan terakhir. */
+const assertAdvanceDeductionsFresh = async (tx, payroll) => {
+  const items = await tx.payrollItem.findMany({ where: { payrollId: payroll.id }, include: { components: true } });
+  const plan = await planAdvanceDeductions(tx, payroll, items);
+  const key = (list) => list.map((d) => `${d.cashAdvanceId}:${round2(d.amount)}`).sort().join('|');
+  for (const item of items) {
+    const current = item.components.filter((c) => c.cashAdvanceId !== null).map((c) => ({ cashAdvanceId: c.cashAdvanceId, amount: toNumber(c.amount) }));
+    if (key(current) !== key(plan.get(item.id))) {
+      throw httpError(`Potongan kasbon payroll ${payroll.payrollCode} sudah tidak sesuai kasbon terbaru — tarik ulang payroll sebelum finalisasi`, 409);
+    }
+  }
+};
+
+/** Total potongan kasbon satu payroll (untuk jurnal bayar). */
+const advanceTotalOf = async (tx, payrollId) => {
+  const { _sum } = await tx.payrollItemComponent.aggregate({ where: { cashAdvanceId: { not: null }, payrollItem: { payrollId } }, _sum: { amount: true } });
+  return toNumber(_sum.amount ?? 0);
+};
+
 const create = async ({ year, month, replacesPayrollId, notes }, userId) => {
   const label = periodLabel(year, month);
   if (replacesPayrollId) {
@@ -227,6 +310,7 @@ const create = async ({ year, month, replacesPayrollId, notes }, userId) => {
     });
     const { eligible, skipped: missing } = await eligibleFor(tx, year, month);
     for (const entry of eligible) await createItem(tx, payroll.id, entry);
+    await syncAdvanceDeductions(tx, payroll);
     return { id: payroll.id, skipped: missing };
   });
   return { payroll: await getById(id), skipped };
@@ -234,7 +318,8 @@ const create = async ({ year, month, replacesPayrollId, notes }, userId) => {
 
 /**
  * Tarik ulang (draft): karyawan baru masuk, yang tidak aktif lagi dibuang, Gaji Pokok
- * diperbarui ke gaji berlaku. Komponen manual karyawan yang tetap ada DIPERTAHANKAN.
+ * diperbarui ke gaji berlaku. Komponen manual karyawan yang tetap ada DIPERTAHANKAN;
+ * potongan kasbon disusun ulang.
  */
 const regenerate = async (id) => {
   const skipped = await prisma.$transaction(async (tx) => {
@@ -253,6 +338,7 @@ const regenerate = async (id) => {
       await tx.payrollItem.update({ where: { id: item.id }, data: { compensationId: entry.compensation.id } });
       await tx.payrollItemComponent.updateMany({ where: { payrollItemId: item.id, isSystem: true }, data: { amount: entry.compensation.baseSalary } });
     }
+    await syncAdvanceDeductions(tx, payroll);
     return missing;
   });
   return { payroll: await getById(id), skipped };
@@ -263,19 +349,20 @@ const assertNetNotNegative = (item, employeeName) => {
   if (net < 0) throw httpError(`Gaji bersih ${employeeName} menjadi negatif (Rp${net}) — potongan melebihi pendapatan`, 400);
 };
 
-/** Ganti SELURUH komponen manual satu item (draft). Gaji Pokok tidak tersentuh. */
+/** Ganti SELURUH komponen manual satu item (draft). Gaji Pokok tidak tersentuh; potongan kasbon disusun ulang sesudahnya. */
 const replaceComponents = async (id, itemId, { components }) => {
   await prisma.$transaction(async (tx) => {
-    await lockInStatus(tx, id, ['draft'], 'mengubah komponen');
+    const payroll = await lockInStatus(tx, id, ['draft'], 'mengubah komponen');
     const item = await tx.payrollItem.findFirst({ where: { id: itemId, payrollId: id }, include: { employee: { select: { fullName: true } } } });
     if (!item) throw httpError(`Item ${itemId} tidak ada di payroll ini`, 404);
-    await tx.payrollItemComponent.deleteMany({ where: { payrollItemId: itemId, isSystem: false } });
+    await tx.payrollItemComponent.deleteMany({ where: { payrollItemId: itemId, isSystem: false, cashAdvanceId: null } });
     await tx.payrollItemComponent.createMany({
       data: components.map((c) => ({
         payrollItemId: itemId, componentType: c.componentType, componentName: c.componentName.trim(),
         amount: round2(c.amount), notes: c.notes?.trim() || null, isSystem: false,
       })),
     });
+    await syncAdvanceDeductions(tx, payroll, [itemId]);
     const fresh = await tx.payrollItem.findUnique({ where: { id: itemId }, include: { components: true } });
     assertNetNotNegative(fresh, item.employee.fullName);
   });
@@ -290,8 +377,10 @@ const finalize = async (id, userId) => {
     const row = await findOrFail(id, tx);
     if (!row.items.length) throw httpError(`Payroll ${payroll.payrollCode} belum berisi karyawan — tetapkan gaji pokok lalu tarik ulang`, 409);
     for (const item of row.items) assertNetNotNegative(item, item.employee.fullName);
+    await assertAdvanceDeductionsFresh(tx, payroll);
     const { net } = (await totalsOf([id], tx)).get(id);
-    if (net <= 0) throw httpError(`Total gaji bersih payroll ${payroll.payrollCode} Rp${net} — tidak ada yang dibayar`, 409);
+    // Gaji yang habis untuk kasbon tetap sah dibayar (jurnalnya Dr Beban / Cr Piutang saja)
+    if (round2(net + await advanceTotalOf(tx, id)) <= 0) throw httpError(`Total gaji bersih payroll ${payroll.payrollCode} Rp${net} — tidak ada yang dibayar`, 409);
     await claimTransition(tx.payroll, { id, status: 'draft' }, { status: 'finalized', finalizedBy: userId, finalizedAt: new Date() });
   });
   return getById(id);
@@ -324,11 +413,17 @@ const pay = async (id, payload, uploads, userId) => {
     });
     if (files.length) await tx.payrollPaymentFile.createMany({ data: files.map((f) => ({ payrollId: id, fileId: f.id })) });
     const { net } = (await totalsOf([id], tx)).get(id);
+    const advances = await advanceTotalOf(tx, id);
     await postJournal(tx, {
       sourceType: 'payroll', sourceId: id,
       journalDate: paymentDate,
       description: `Gaji karyawan ${periodLabel(payroll.payrollYear, payroll.payrollMonth)} (${payroll.payrollCode})`,
-      lines: [{ account: ACCOUNTS.EXPENSE_SALARIES, debit: net }, { account: ACCOUNTS.CASH, credit: net }],
+      // Kasbon yang dipotong = pelunasan piutang, bukan pengurang beban gaji
+      lines: [
+        { account: ACCOUNTS.EXPENSE_SALARIES, debit: round2(net + advances) },
+        ...(advances > 0 ? [{ account: ACCOUNTS.EMPLOYEE_ADVANCE, credit: advances, description: 'Potongan kasbon' }] : []),
+        ...(net > 0 ? [{ account: ACCOUNTS.CASH, credit: net }] : []),
+      ],
       userId,
     });
   });

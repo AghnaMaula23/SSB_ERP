@@ -132,7 +132,7 @@ const swaggerSpec = {
         type: 'object',
         description: 'Satu baris antrean Approval Center. Ringkasan untuk list — detail & aksi selalu lewat endpoint modul sumber.',
         properties: {
-          sourceType: { type: 'string', enum: ['purchase_request', 'material_request', 'equipment_request', 'progress_log', 'field_operational_request', 'field_expense_report', 'labor_wage_claim', 'labor_payment_proof', 'income_record', 'equipment_income_claim'] },
+          sourceType: { type: 'string', enum: ['purchase_request', 'material_request', 'equipment_request', 'progress_log', 'field_operational_request', 'field_expense_report', 'labor_wage_claim', 'labor_payment_proof', 'income_record', 'equipment_income_claim', 'cash_advance'] },
           sourceId: { type: 'integer', example: 12 },
           stage: { type: 'string', enum: ['admin', 'finance'] },
           referenceCode: { type: 'string', nullable: true, example: 'MRQ-000012', description: 'Kode dokumen. `null` untuk progress_log (tidak bernomor)' },
@@ -236,7 +236,8 @@ const swaggerSpec = {
     { name: 'Accounting Periods', description: 'Tutup buku bulanan; tanggal jurnal = tanggal kejadian — F3' },
     { name: 'Manual Expenses', description: 'Pengeluaran Finance yang belum punya modul sendiri — F9' },
     { name: 'Employees', description: 'Master karyawan tetap (Admin & Finance) + riwayat gaji pokok (Finance) — F26, F29' },
-    { name: 'Payroll', description: 'Payroll bulanan karyawan tetap — F27–F28' }
+    { name: 'Payroll', description: 'Payroll bulanan karyawan tetap — F27–F28' },
+    { name: 'Cash Advances', description: 'Kasbon karyawan tetap: Admin ajukan, Finance setujui = cair, dipotong lunas dari payroll berikutnya — F30–F35' }
   ],
 
   paths: {
@@ -2303,7 +2304,7 @@ const swaggerSpec = {
         parameters: [
           { $ref: '#/components/parameters/PageParam' }, { $ref: '#/components/parameters/LimitParam' },
           { in: 'query', name: 'stage', schema: { type: 'string', enum: ['admin', 'finance'] }, description: 'Kosong = semua tahap yang boleh Anda proses' },
-          { in: 'query', name: 'sourceType', schema: { type: 'string', enum: ['purchase_request', 'material_request', 'equipment_request', 'progress_log', 'field_operational_request', 'field_expense_report', 'labor_wage_claim', 'labor_payment_proof', 'income_record', 'equipment_income_claim'] } },
+          { in: 'query', name: 'sourceType', schema: { type: 'string', enum: ['purchase_request', 'material_request', 'equipment_request', 'progress_log', 'field_operational_request', 'field_expense_report', 'labor_wage_claim', 'labor_payment_proof', 'income_record', 'equipment_income_claim', 'cash_advance'] } },
           { in: 'query', name: 'search', schema: { type: 'string' }, description: 'Cocokkan `referenceCode` atau `context` (tidak peka huruf besar-kecil)' },
           { in: 'query', name: 'sort', schema: { type: 'string', enum: ['oldest', 'newest'], default: 'oldest' } },
         ],
@@ -2873,7 +2874,7 @@ const swaggerSpec = {
           { in: 'query', name: 'startDate', schema: { type: 'string', format: 'date' } },
           { in: 'query', name: 'endDate', schema: { type: 'string', format: 'date' } },
           { in: 'query', name: 'accountId', schema: { type: 'integer' }, description: 'Jurnal yang punya baris di akun ini' },
-          { in: 'query', name: 'sourceType', schema: { type: 'string', enum: ['income_record', 'income_payment', 'equipment_income_claim', 'material_request', 'field_expense_report', 'labor_payment_proof', 'payroll', 'manual_expense', 'journal_adjustment', 'opening_balance'] } },
+          { in: 'query', name: 'sourceType', schema: { type: 'string', enum: ['income_record', 'income_payment', 'equipment_income_claim', 'material_request', 'field_expense_report', 'labor_payment_proof', 'payroll', 'manual_expense', 'cash_advance', 'journal_adjustment', 'opening_balance'] } },
           { in: 'query', name: 'constructionProjectId', schema: { type: 'integer' } },
           { in: 'query', name: 'subProjectId', schema: { type: 'integer' } },
           { in: 'query', name: 'externalRentalProjectId', schema: { type: 'integer' } },
@@ -2987,26 +2988,26 @@ const swaggerSpec = {
         parameters: [{ $ref: '#/components/parameters/PageParam' }, { $ref: '#/components/parameters/LimitParam' },
           { in: 'query', name: 'year', schema: { type: 'integer' } }, { in: 'query', name: 'status', schema: { type: 'string', enum: ['draft', 'finalized', 'paid', 'cancelled', 'voided'] } }],
         responses: { 200: { description: 'Paginated' } } },
-      post: { tags: ['Payroll'], summary: 'Buat payroll bulan (draft)', description: 'Permission: payroll:create (Finance). Mengisi semua karyawan aktif pada bulan itu yang punya gaji berlaku: satu item per karyawan + komponen "Gaji Pokok" (dibuat sistem, terkunci). Karyawan aktif tanpa gaji berlaku dilaporkan di `meta.skipped` (tidak diam-diam dilewati). Satu payroll aktif (selain cancelled/voided) per bulan → 409. Pengganti payroll yang di-void: kirim `replacesPayrollId` (harus `voided`, bulan sama). Pajak/BPJS tidak dihitung (F27). Kode PRL-NNNNNN.',
+      post: { tags: ['Payroll'], summary: 'Buat payroll bulan (draft)', description: 'Permission: payroll:create (Finance). Mengisi semua karyawan aktif pada bulan itu yang punya gaji berlaku: satu item per karyawan + komponen "Gaji Pokok" (dibuat sistem, terkunci) + potongan kasbon (F33: kasbon `approved` yang cair ≤ akhir bulan, dipotong LUNAS sebesar sisa yang belum terpesan payroll aktif lain, dibatasi gaji bersih sebelum kasbon — sisanya ke payroll berikutnya). Karyawan aktif tanpa gaji berlaku dilaporkan di `meta.skipped` (tidak diam-diam dilewati). Satu payroll aktif (selain cancelled/voided) per bulan → 409. Pengganti payroll yang di-void: kirim `replacesPayrollId` (harus `voided`, bulan sama). Pajak/BPJS tidak dihitung (F27). Kode PRL-NNNNNN.',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['year', 'month'], properties: { year: { type: 'integer' }, month: { type: 'integer', minimum: 1, maximum: 12 }, replacesPayrollId: { type: 'integer' }, notes: { type: 'string' } } } } } },
         responses: { 201: { description: 'Payroll draft + meta.skipped' }, 409: { description: 'Sudah ada payroll aktif bulan itu / replacesPayrollId tidak sah' } } },
     },
     '/payrolls/{id}': {
-      get: { tags: ['Payroll'], summary: 'Detail payroll', description: 'Permission: payroll:read. + `items[{ employee, compensationId, components[{ id, componentType, componentName, amount, isSystem }], earnings, deductions, net }]` + `files[]` + jurnal ringkas + aktor (`finalized*`, `paid*`, `cancelled*`, `voided*`).',
+      get: { tags: ['Payroll'], summary: 'Detail payroll', description: 'Permission: payroll:read. + `items[{ employee, compensationId, components[{ id, componentType, componentName, amount, isSystem, notes, cashAdvance: { id, advanceCode } | null }], earnings, deductions, net }]` + `files[]` + jurnal ringkas + aktor (`finalized*`, `paid*`, `cancelled*`, `voided*`).',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'Detail' } } },
     },
     '/payrolls/{id}/regenerate': {
-      put: { tags: ['Payroll'], summary: 'Tarik ulang karyawan & gaji (draft)', description: 'Permission: payroll:create. Hanya `draft`. Menambah karyawan aktif baru, membuang yang tidak aktif lagi, memperbarui Gaji Pokok ke gaji berlaku; komponen manual karyawan yang tetap ada DIPERTAHANKAN.',
+      put: { tags: ['Payroll'], summary: 'Tarik ulang karyawan & gaji (draft)', description: 'Permission: payroll:create. Hanya `draft`. Menambah karyawan aktif baru, membuang yang tidak aktif lagi, memperbarui Gaji Pokok ke gaji berlaku; komponen manual karyawan yang tetap ada DIPERTAHANKAN; potongan kasbon disusun ulang.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'Payroll + meta.skipped' }, 409: { description: 'Bukan draft' } } },
     },
     '/payrolls/{id}/items/{itemId}/components': {
-      put: { tags: ['Payroll'], summary: 'Ganti komponen manual satu karyawan (draft)', description: 'Permission: payroll:create. Hanya `draft`. Mengganti SELURUH komponen manual item itu (Gaji Pokok tidak bisa diubah/dihapus). Contoh: tunjangan, potongan kasbon, pro-rata (F27). Net per karyawan tidak boleh negatif (400).',
+      put: { tags: ['Payroll'], summary: 'Ganti komponen manual satu karyawan (draft)', description: 'Permission: payroll:create. Hanya `draft`. Mengganti SELURUH komponen manual item itu (Gaji Pokok dan potongan kasbon — `cashAdvance` ≠ null — tidak bisa diubah/dihapus; jangan dikirim ulang). Potongan kasbon disusun ulang sesudahnya, dibatasi gaji bersih. Contoh: tunjangan, pro-rata (F27). Net per karyawan tidak boleh negatif (400).',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }, { in: 'path', name: 'itemId', required: true, schema: { type: 'integer' } }],
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['components'], properties: { components: { type: 'array', maxItems: 20, items: { type: 'object', required: ['componentType', 'componentName', 'amount'], properties: { componentType: { type: 'string', enum: ['earning', 'deduction'] }, componentName: { type: 'string' }, amount: { type: 'number', exclusiveMinimum: 0 }, notes: { type: 'string' } } } } } } } } },
         responses: { 200: { description: 'Item terbaru' }, 400: { description: 'Validasi / net negatif' }, 409: { description: 'Bukan draft' } } },
     },
     '/payrolls/{id}/finalize': {
-      put: { tags: ['Payroll'], summary: 'Kunci nominal (Finance)', description: 'Permission: payroll:create. `draft` → `finalized`; nominal terkunci (bahan transfer bank). Tanpa jurnal.',
+      put: { tags: ['Payroll'], summary: 'Kunci nominal (Finance)', description: 'Permission: payroll:create. `draft` → `finalized`; nominal terkunci (bahan transfer bank). Tanpa jurnal. 409 kalau potongan kasbon sudah basi (kasbon baru cair / payroll lain batal sejak draft disusun) — tarik ulang dulu.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'Dikunci' }, 409: { description: 'Bukan draft / tanpa karyawan' } } },
     },
     '/payrolls/{id}/cancel': {
@@ -3014,7 +3015,7 @@ const swaggerSpec = {
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } } } } }, responses: { 200: { description: 'Dibatalkan' }, 409: { description: 'Sudah dibayar / dibatalkan' } } },
     },
     '/payrolls/{id}/pay': {
-      put: { tags: ['Payroll'], summary: 'Tandai sudah dibayar (Finance)', description: 'Permission: payroll:pay. `finalized` → `paid`. Jurnal bertanggal `paymentDate`: Dr Beban Gaji Karyawan Tetap / Cr Kas/Bank Induk Finance sebesar total net. `paymentDate` tidak di masa depan, tidak di bulan tertutup. Bukti opsional 0–10 file di `proofs`. Tanpa pemisahan tugas (ERD: Finance sendiri, F28).',
+      put: { tags: ['Payroll'], summary: 'Tandai sudah dibayar (Finance)', description: 'Permission: payroll:pay. `finalized` → `paid`. Jurnal bertanggal `paymentDate`: Dr Beban Gaji Karyawan Tetap (net + potongan kasbon) / Cr Piutang Karyawan 1-1300 (potongan kasbon, F34) / Cr Kas/Bank Induk Finance (net). `paymentDate` tidak di masa depan, tidak di bulan tertutup. Bukti opsional 0–10 file di `proofs`. Tanpa pemisahan tugas (ERD: Finance sendiri, F28).',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
         requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['paymentDate'], properties: { paymentDate: { type: 'string', format: 'date' }, paymentReference: { type: 'string' }, notes: { type: 'string' }, proofs: { type: 'array', maxItems: 10, items: { type: 'string', format: 'binary' } } } } } } },
         responses: { 200: { description: 'Dibayar + jurnal' }, 409: { description: 'Bukan finalized / bulan tertutup' } } },
@@ -3022,6 +3023,46 @@ const swaggerSpec = {
     '/payrolls/{id}/void': {
       put: { tags: ['Payroll'], summary: 'Batalkan payroll yang sudah dibayar (koreksi)', description: 'Permission: payroll:pay. `paid` → `voided` + jurnal balik bertanggal hari ini (F6). Koreksi = buat payroll pengganti bulan sama dengan `replacesPayrollId`, lalu finalize & pay ulang.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } } } } }, responses: { 200: { description: 'Dibatalkan + jurnal balik' }, 409: { description: 'Bukan paid' } } },
+    },
+
+    // ========================================
+    // 11. KASBON KARYAWAN TETAP — plan-divisi-finance.md F30–F35 (26 Nov 2026)
+    // ========================================
+    '/cash-advances': {
+      get: { tags: ['Cash Advances'], summary: 'Daftar kasbon', description: 'Permission: cash-advance:read. Setiap baris memuat saldo turunan: `deductedAmount` (dipotong di payroll `paid`), `scheduledAmount` (terpesan payroll draft/finalized), `outstandingAmount` (= amount − deducted, hanya `approved`), `isSettled`. `outstanding=true` = approved yang belum lunas.',
+        parameters: [{ $ref: '#/components/parameters/PageParam' }, { $ref: '#/components/parameters/LimitParam' }, { $ref: '#/components/parameters/SearchParam' },
+          { in: 'query', name: 'status', schema: { type: 'string', enum: ['submitted', 'approved', 'rejected', 'cancelled', 'voided'] } },
+          { in: 'query', name: 'employeeId', schema: { type: 'integer' } },
+          { in: 'query', name: 'outstanding', schema: { type: 'string', enum: ['true', 'false'] } }],
+        responses: { 200: { description: 'Paginated' } } },
+      post: { tags: ['Cash Advances'], summary: 'Ajukan kasbon (Admin)',
+        description: 'Permission: cash-advance:create (Admin). Karyawan aktif yang punya gaji berlaku. Plafon (F32): sisa kasbon approved + pengajuan submitted + nominal ini ≤ 100% gaji pokok berlaku — pesan 409 tanpa angka (F29: pengaju tidak boleh menyimpulkan gaji). Kode KSB-NNNNNN. Langsung masuk antrean Finance (`approval_queue`, source `cash_advance`).',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['employeeId', 'amount', 'reason'], properties: { employeeId: { type: 'integer' }, amount: { type: 'number', exclusiveMinimum: 0 }, reason: { type: 'string' } } } } } },
+        responses: { 201: { description: 'Kasbon submitted' }, 400: { description: 'Validasi / field sistem dikirim' }, 404: { description: 'Karyawan tidak ada' }, 409: { description: 'Karyawan keluar / tanpa gaji / melebihi plafon' } } },
+    },
+    '/cash-advances/{id}': {
+      get: { tags: ['Cash Advances'], summary: 'Detail kasbon', description: 'Permission: cash-advance:read. + `deductions[{ payrollId, payrollCode, period, payrollStatus, amount }]` + `proofs[].fileId` + jurnal ringkas. Pemegang `compensation:read` menerima `limit { baseSalary, otherOutstanding, available }` selama `submitted`.',
+        parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'Detail' }, 404: { description: 'Tidak ditemukan' } } },
+    },
+    '/cash-advances/{id}/cancel': {
+      put: { tags: ['Cash Advances'], summary: 'Batalkan pengajuan (pengaju)', description: 'Permission: cash-advance:create. Hanya `submitted` dan hanya pengajunya (403).',
+        parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } } } } }, responses: { 200: { description: 'cancelled' }, 403: { description: 'Bukan pengaju' }, 409: { description: 'Sudah diputuskan' } } },
+    },
+    '/cash-advances/{id}/approve': {
+      put: { tags: ['Cash Advances'], summary: 'Setujui = cairkan (Finance)', description: 'Permission: cash-advance:approve. `submitted` → `approved`. Nominal TIDAK bisa diubah (`amount` dikirim → 400; tolak bila tidak sesuai, F31). Bukti pencairan WAJIB 1–10 di `proofs`. `disbursementDate` ≤ hari ini dan ≥ tanggal pengajuan, tidak di bulan tertutup. Plafon dicek ulang (tanpa pengajuan lain yang masih submitted). Jurnal bertanggal `disbursementDate`: Dr Piutang Karyawan 1-1300 / Cr Kas/Bank Induk Finance. Pengaju tidak boleh menyetujui sendiri (403).',
+        parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
+        requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['disbursementDate', 'proofs'], properties: {
+          disbursementDate: { type: 'string', format: 'date' }, paymentMethod: { type: 'string', enum: ['transfer', 'cash', 'giro', 'other'] }, paymentReference: { type: 'string' }, notes: { type: 'string' },
+          proofs: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', format: 'binary' } } } } } } },
+        responses: { 200: { description: 'approved + jurnal' }, 400: { description: 'Tanpa bukti / amount dikirim / tanggal tidak sah' }, 403: { description: 'Pengaju sendiri' }, 409: { description: 'Bukan submitted / melebihi plafon / bulan tertutup' } } },
+    },
+    '/cash-advances/{id}/reject': {
+      put: { tags: ['Cash Advances'], summary: 'Tolak (Finance)', description: 'Permission: cash-advance:approve. `submitted` → `rejected`; alasan wajib di `notes`.',
+        parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['notes'], properties: { notes: { type: 'string' } } } } } }, responses: { 200: { description: 'rejected' }, 409: { description: 'Bukan submitted' } } },
+    },
+    '/cash-advances/{id}/void': {
+      put: { tags: ['Cash Advances'], summary: 'Void kasbon yang sudah cair (koreksi)', description: 'Permission: cash-advance:approve. `approved` → `voided` + jurnal balik hari ini (F6) — hanya selama belum dipotong di payroll aktif (draft/finalized/paid); batalkan/void payroll itu dulu (409).',
+        parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } } } } }, responses: { 200: { description: 'voided + jurnal balik' }, 409: { description: 'Bukan approved / sudah dipotong payroll aktif' } } },
     },
   }
 };

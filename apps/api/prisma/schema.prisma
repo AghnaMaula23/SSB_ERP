@@ -110,6 +110,10 @@ model User {
   payrollsVoided                  Payroll[]                    @relation("PayrollVoidedBy")
   manualExpensesRecorded          FinanceManualExpense[]       @relation("ManualExpenseRecordedBy")
   manualExpensesVoided            FinanceManualExpense[]       @relation("ManualExpenseVoidedBy")
+  cashAdvancesRequested           CashAdvance[]                @relation("CashAdvanceRequestedBy")
+  cashAdvancesReviewed            CashAdvance[]                @relation("CashAdvanceReviewedBy")
+  cashAdvancesCancelled           CashAdvance[]                @relation("CashAdvanceCancelledBy")
+  cashAdvancesVoided              CashAdvance[]                @relation("CashAdvanceVoidedBy")
 
   @@map("users")
 }
@@ -1656,6 +1660,7 @@ model File {
   incomePaymentOf IncomePaymentFile?
   payrollProofOf  PayrollPaymentFile?
   manualExpenseOf FinanceManualExpenseFile?
+  cashAdvanceOf   CashAdvanceFile?
 
   @@index([status, trashedAt])
   @@map("files")
@@ -2410,6 +2415,7 @@ enum JournalSourceType {
   labor_payment_proof
   payroll
   manual_expense
+  cash_advance
   journal_adjustment
   opening_balance
 
@@ -2750,6 +2756,7 @@ model Employee {
   user          User?                  @relation("UserEmployee")
   compensations EmployeeCompensation[]
   payrollItems  PayrollItem[]
+  cashAdvances  CashAdvance[]
 
   @@index([fullName])
   @@map("employees")
@@ -2869,12 +2876,16 @@ model PayrollItemComponent {
   componentName String               @map("component_name") @db.VarChar(100)
   amount        Decimal              @db.Decimal(18, 2)
   isSystem      Boolean              @default(false) @map("is_system")
+  /// Potongan kasbon yang dibuat sistem saat payroll disusun — bukan komponen manual.
+  cashAdvanceId Int?                 @map("cash_advance_id")
   notes         String?              @db.Text
   createdAt     DateTime             @default(now()) @map("created_at")
 
-  payrollItem PayrollItem @relation(fields: [payrollItemId], references: [id], onDelete: Cascade)
+  payrollItem PayrollItem  @relation(fields: [payrollItemId], references: [id], onDelete: Cascade)
+  cashAdvance CashAdvance? @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
 
   @@index([payrollItemId])
+  @@index([cashAdvanceId])
   @@map("payroll_item_components")
 }
 
@@ -2937,4 +2948,76 @@ model FinanceManualExpenseFile {
 
   @@index([financeManualExpenseId])
   @@map("finance_manual_expense_files")
+}
+
+// ============================================================
+// KASBON KARYAWAN TETAP (26 Nov 2026, plan Finance F30–F35)
+// Admin mengajukan, Finance menyetujui (= dana cair, bukti wajib) tanpa mengubah nominal.
+// Dipotong LUNAS dari payroll berikutnya (komponen payroll_item_components.cash_advance_id);
+// sisa utang DIHITUNG dari potongan di payroll `paid`, tidak disimpan.
+// ============================================================
+
+enum CashAdvanceStatus {
+  submitted
+  approved
+  rejected
+  cancelled
+  voided
+
+  @@map("cash_advance_status")
+}
+
+model CashAdvance {
+  id          Int               @id @default(autoincrement())
+  advanceCode String            @unique @map("advance_code") @db.VarChar(50)
+  employeeId  Int               @map("employee_id")
+  amount      Decimal           @db.Decimal(18, 2)
+  reason      String            @db.Text
+  status      CashAdvanceStatus @default(submitted)
+
+  requestedBy       Int       @map("requested_by")
+  financeReviewedBy Int?      @map("finance_reviewed_by")
+  financeReviewedAt DateTime? @map("finance_reviewed_at")
+  financeNotes      String?   @map("finance_notes") @db.Text
+
+  // Diisi saat approve (= pencairan); tanggal bisnis jurnal Dr Piutang Karyawan / Cr Kas
+  disbursementDate DateTime?            @map("disbursement_date") @db.Date
+  paymentMethod    IncomePaymentMethod? @map("payment_method")
+  paymentReference String?              @map("payment_reference") @db.VarChar(100)
+
+  cancelledBy  Int?      @map("cancelled_by")
+  cancelledAt  DateTime? @map("cancelled_at")
+  cancelReason String?   @map("cancel_reason") @db.Text
+  voidedBy     Int?      @map("voided_by")
+  voidedAt     DateTime? @map("voided_at")
+  voidReason   String?   @map("void_reason") @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  employee          Employee               @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  requestedByUser   User                   @relation("CashAdvanceRequestedBy", fields: [requestedBy], references: [id], onDelete: Restrict)
+  reviewedByUser    User?                  @relation("CashAdvanceReviewedBy", fields: [financeReviewedBy], references: [id], onDelete: Restrict)
+  cancelledByUser   User?                  @relation("CashAdvanceCancelledBy", fields: [cancelledBy], references: [id], onDelete: Restrict)
+  voidedByUser      User?                  @relation("CashAdvanceVoidedBy", fields: [voidedBy], references: [id], onDelete: Restrict)
+  files             CashAdvanceFile[]
+  payrollDeductions PayrollItemComponent[]
+
+  @@index([employeeId, status])
+  @@index([status])
+  @@map("cash_advances")
+}
+
+/// Bukti pencairan WAJIB 1–10 per kasbon (dilampirkan Finance saat approve).
+model CashAdvanceFile {
+  id            Int      @id @default(autoincrement())
+  cashAdvanceId Int      @map("cash_advance_id")
+  fileId        Int      @unique @map("file_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  cashAdvance CashAdvance @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+  file        File        @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@index([cashAdvanceId])
+  @@map("cash_advance_files")
 }

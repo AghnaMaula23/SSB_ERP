@@ -34,6 +34,7 @@ const SOURCE_REFS = {
   equipment_income_claim: { model: 'equipmentIncomeClaim', code: 'claimCode', path: (id) => `/api/equipment-income-claims/${id}` },
   payroll: { model: 'payroll', code: 'payrollCode', path: (id) => `/api/payrolls/${id}` },
   manual_expense: { model: 'financeManualExpense', code: 'expenseCode', path: (id) => `/api/manual-expenses/${id}` },
+  cash_advance: { model: 'cashAdvance', code: 'advanceCode', path: (id) => `/api/cash-advances/${id}` },
   opening_balance: null,
 };
 

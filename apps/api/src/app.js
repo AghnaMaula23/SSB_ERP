@@ -72,6 +72,7 @@ app.use('/api/equipment-income-claims', require('./modules/income/equipment-inco
 app.use('/api/employees',              require('./modules/payroll/employee.routes.js'));
 app.use('/api/employee-compensations', require('./modules/payroll/employee-compensation.routes.js'));
 app.use('/api/payrolls',               require('./modules/payroll/payroll.routes.js'));
+app.use('/api/cash-advances',          require('./modules/cash-advance/cash-advance.routes.js'));
 
 // Error Handling
 app.use(notFound);
