@@ -9,6 +9,8 @@ const list = async (req, res, next) => {
       ...pageParams(req),
       status: req.query.status,
       employeeId: numQuery(req.query.employeeId),
+      projectWorkerId: numQuery(req.query.projectWorkerId),
+      borrowerType: req.query.borrowerType,
       outstanding: boolQuery(req.query.outstanding),
       search: req.query.search,
     }));

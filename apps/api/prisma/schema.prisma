@@ -1935,6 +1935,7 @@ model ProjectWorker {
   assignments    SubProjectWorkerAssignment[]
   laborLogItems  DailyLaborLogItem[]
   wageClaimItems FieldLaborWageClaimItem[]
+  cashAdvances   CashAdvance[]
 
   @@index([fullName])
   @@map("project_workers")
@@ -2259,13 +2260,14 @@ model FieldLaborWageClaim {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  subProject            SubProject                   @relation(fields: [subProjectId], references: [id], onDelete: Restrict)
-  requestedByUser       User                         @relation("WageClaimRequestedBy", fields: [requestedBy], references: [id])
-  adminValidatedByUser  User?                        @relation("WageClaimAdminValidatedBy", fields: [adminValidatedBy], references: [id], onDelete: Restrict)
-  financeReviewedByUser User?                        @relation("WageClaimFinanceReviewedBy", fields: [financeReviewedBy], references: [id], onDelete: Restrict)
-  cancelledByUser       User?                        @relation("WageClaimCancelledBy", fields: [cancelledBy], references: [id], onDelete: Restrict)
+  subProject            SubProject                     @relation(fields: [subProjectId], references: [id], onDelete: Restrict)
+  requestedByUser       User                           @relation("WageClaimRequestedBy", fields: [requestedBy], references: [id])
+  adminValidatedByUser  User?                          @relation("WageClaimAdminValidatedBy", fields: [adminValidatedBy], references: [id], onDelete: Restrict)
+  financeReviewedByUser User?                          @relation("WageClaimFinanceReviewedBy", fields: [financeReviewedBy], references: [id], onDelete: Restrict)
+  cancelledByUser       User?                          @relation("WageClaimCancelledBy", fields: [cancelledBy], references: [id], onDelete: Restrict)
   items                 FieldLaborWageClaimItem[]
   paymentProofs         FieldLaborWagePaymentProof[]
+  advanceDeductions     FieldLaborWageClaimDeduction[]
 
   @@index([subProjectId, status])
   @@index([requestedBy])
@@ -2968,12 +2970,14 @@ enum CashAdvanceStatus {
 }
 
 model CashAdvance {
-  id          Int               @id @default(autoincrement())
-  advanceCode String            @unique @map("advance_code") @db.VarChar(50)
-  employeeId  Int               @map("employee_id")
-  amount      Decimal           @db.Decimal(18, 2)
-  reason      String            @db.Text
-  status      CashAdvanceStatus @default(submitted)
+  id              Int               @id @default(autoincrement())
+  advanceCode     String            @unique @map("advance_code") @db.VarChar(50)
+  // Peminjam: karyawan tetap XOR pekerja harian (CHECK num_nonnulls di migrasi)
+  employeeId      Int?              @map("employee_id")
+  projectWorkerId Int?              @map("project_worker_id")
+  amount          Decimal           @db.Decimal(18, 2)
+  reason          String            @db.Text
+  status          CashAdvanceStatus @default(submitted)
 
   requestedBy       Int       @map("requested_by")
   financeReviewedBy Int?      @map("finance_reviewed_by")
@@ -2995,15 +2999,18 @@ model CashAdvance {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  employee          Employee               @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  requestedByUser   User                   @relation("CashAdvanceRequestedBy", fields: [requestedBy], references: [id], onDelete: Restrict)
-  reviewedByUser    User?                  @relation("CashAdvanceReviewedBy", fields: [financeReviewedBy], references: [id], onDelete: Restrict)
-  cancelledByUser   User?                  @relation("CashAdvanceCancelledBy", fields: [cancelledBy], references: [id], onDelete: Restrict)
-  voidedByUser      User?                  @relation("CashAdvanceVoidedBy", fields: [voidedBy], references: [id], onDelete: Restrict)
+  employee          Employee?                      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  projectWorker     ProjectWorker?                 @relation(fields: [projectWorkerId], references: [id], onDelete: Restrict)
+  requestedByUser   User                           @relation("CashAdvanceRequestedBy", fields: [requestedBy], references: [id], onDelete: Restrict)
+  reviewedByUser    User?                          @relation("CashAdvanceReviewedBy", fields: [financeReviewedBy], references: [id], onDelete: Restrict)
+  cancelledByUser   User?                          @relation("CashAdvanceCancelledBy", fields: [cancelledBy], references: [id], onDelete: Restrict)
+  voidedByUser      User?                          @relation("CashAdvanceVoidedBy", fields: [voidedBy], references: [id], onDelete: Restrict)
   files             CashAdvanceFile[]
   payrollDeductions PayrollItemComponent[]
+  claimDeductions   FieldLaborWageClaimDeduction[]
 
   @@index([employeeId, status])
+  @@index([projectWorkerId, status])
   @@index([status])
   @@map("cash_advances")
 }
@@ -3020,4 +3027,22 @@ model CashAdvanceFile {
 
   @@index([cashAdvanceId])
   @@map("cash_advance_files")
+}
+
+/// Potongan kasbon PEKERJA HARIAN di klaim upah (F35). Disalin sistem saat klaim dibuat:
+/// sisa kasbon approved yang belum terpesan klaim aktif lain, dibatasi upah orang itu di klaim.
+/// Klaim ditolak/batal = potongan lepas; lunas = klaim punya bukti bayar `validated`.
+model FieldLaborWageClaimDeduction {
+  id                    Int      @id @default(autoincrement())
+  fieldLaborWageClaimId Int      @map("field_labor_wage_claim_id")
+  cashAdvanceId         Int      @map("cash_advance_id")
+  amount                Decimal  @db.Decimal(18, 2)
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  claim       FieldLaborWageClaim @relation(fields: [fieldLaborWageClaimId], references: [id], onDelete: Restrict)
+  cashAdvance CashAdvance         @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+
+  @@unique([fieldLaborWageClaimId, cashAdvanceId])
+  @@index([cashAdvanceId])
+  @@map("field_labor_wage_claim_deductions")
 }

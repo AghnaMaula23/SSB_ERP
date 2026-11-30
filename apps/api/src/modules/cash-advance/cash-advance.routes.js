@@ -7,7 +7,7 @@ const controller = require('./cash-advance.controller.js');
 const { MAX_PROOFS } = require('./cash-advance.service.js');
 
 // ============================================================
-// Kasbon karyawan tetap (plan Finance F30–F35). Admin mengajukan (`cash-advance:create`),
+// Kasbon karyawan tetap & pekerja harian (plan Finance F30–F35). Admin mengajukan (`cash-advance:create`),
 // Finance menyetujui = mencairkan dengan bukti wajib (`cash-advance:approve`).
 // ============================================================
 
@@ -25,6 +25,8 @@ const listRules = [
   query('limit').optional().isInt({ min: 1, max: 100 }).withMessage('limit 1-100'),
   query('status').optional().isIn(STATUSES).withMessage(`status harus salah satu dari: ${STATUSES.join(', ')}`),
   query('employeeId').optional().isInt({ min: 1 }).withMessage('employeeId tidak valid'),
+  query('projectWorkerId').optional().isInt({ min: 1 }).withMessage('projectWorkerId tidak valid'),
+  query('borrowerType').optional().isIn(['employee', 'worker']).withMessage('borrowerType harus employee atau worker'),
   query('outstanding').optional().isIn(['true', 'false']).withMessage('outstanding harus true atau false'),
   query('search').optional().isString().isLength({ max: 100 }),
 ];
@@ -33,7 +35,13 @@ const SYSTEM_FIELDS = ['advanceCode', 'status', 'requestedBy', 'financeReviewedB
   'disbursementDate', 'paymentMethod', 'paymentReference', 'cancelledBy', 'cancelledAt', 'cancelReason', 'voidedBy', 'voidedAt', 'voidReason'];
 
 const createRules = [
-  body('employeeId').isInt({ min: 1 }).withMessage('employeeId wajib diisi').toInt(),
+  // Tepat satu peminjam — karyawan tetap XOR pekerja harian (dicek ulang service & CHECK)
+  body('employeeId').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('employeeId tidak valid').toInt(),
+  body('projectWorkerId').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('projectWorkerId tidak valid').toInt(),
+  body().custom((b) => {
+    if (Boolean(b.employeeId) === Boolean(b.projectWorkerId)) throw new Error('Isi tepat satu peminjam: employeeId atau projectWorkerId');
+    return true;
+  }),
   body('amount').isFloat({ gt: 0, max: 9999999999999 }).withMessage('amount harus angka lebih dari 0').toFloat(),
   reasonRule('reason', 'Alasan kasbon'),
   ...SYSTEM_FIELDS.map((f) => body(f).not().exists().withMessage(`${f} dikelola sistem dan tidak bisa dikirim lewat request`)),

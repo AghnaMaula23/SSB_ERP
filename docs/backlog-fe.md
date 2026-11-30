@@ -995,3 +995,19 @@ Baru: `/api/cash-advances` (swagger tag Cash Advances, plan Finance F30–F34). 
 - Payroll: komponen ber-`cashAdvance` adalah potongan kasbon yang disusun sistem — tampil terkunci, JANGAN dikirim
   ulang lewat `PUT /payrolls/:id/items/:itemId/components`. Finalisasi bisa 409 "tarik ulang" bila kasbon berubah.
 Plafon (gaji pokok) hanya tampil bila ada `limit` di detail (pemegang `compensation:read`).
+
+## E39. Kasbon pekerja harian (30 November 2026)
+
+Lanjutan E38 (plan Finance F35). Perubahan kontrak:
+- `POST /api/cash-advances`: peminjam **tepat satu** dari `employeeId` (karyawan tetap) atau `projectWorkerId`
+  (pekerja harian). Baris kasbon kini memuat `borrowerType` (`employee`|`worker`), `employee` **atau** `projectWorker`
+  (yang lain null). List menerima `borrowerType` dan `projectWorkerId`.
+- Detail kasbon: `deductions[]` punya `sourceType` (`payroll` | `labor_wage_claim`) dan `isPaid`; `limit` berbentuk
+  `{ basis, limitAmount, baseSalary? | dailyWage? + days?, otherOutstanding, available }` (dulu hanya `baseSalary`).
+- Klaim upah (`/api/labor-wage-claims`): tambahan `advanceDeductionTotal`, `netAmount`, `advanceDeductions[]`, dan per
+  pekerja `perWorker[].advanceDeduction` / `netWage`. Potongan disalin sistem saat klaim dibuat — tidak ada input FE.
+  **`difference` kini = `netAmount` − `paidAmount`** (dulu dibanding `totalAmount`).
+- Bukti bayar upah: Lapangan menyerahkan & mencatat `paidAmount` sebesar **`netAmount`** klaim; `claim.netAmount` ada di
+  respons bukti. `paidAmount` boleh 0 hanya bila `netAmount` 0.
+- Tampilkan di layar klaim upah (Lapangan/Admin/Finance) baris potongan kasbon per pekerja supaya mandor tahu yang
+  diserahkan ke tiap orang.
