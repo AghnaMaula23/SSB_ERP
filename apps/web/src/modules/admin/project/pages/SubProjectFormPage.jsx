@@ -3,6 +3,8 @@ import FormPage, { Field, InfoCard, SectionDivider } from '../components/FormPag
 import { createSubProject, updateSubProject } from '../services/projectService.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
 import { SUB_PROJECT_TYPES, VOLUME_UNITS, fieldErrorsFrom, formatCurrency, subProjectTypeLabel, unitLabel } from '../utils/projectFormat.js';
+import { isPendingApproval } from '../../../../services/api.js';
+import { changeNeedsApproval } from '../../../../services/permissions.js';
 
 const toForm = (subProject, defaultType) => ({
   subProjectType: subProject?.subProjectType || defaultType || '',
@@ -56,6 +58,8 @@ export default function SubProjectFormPage({ project, subProject, usedTypes = []
         : await createSubProject(project.id, form);
       onSaved(saved);
     } catch (error) {
+      // Admin: diajukan ke Lapangan (notifikasi global) — kembali, jangan tampilkan sebagai error
+      if (isPendingApproval(error)) { onCancel(); return; }
       setErrors(fieldErrorsFrom(error));
       setFormError(error.message);
       setBusy(false);
@@ -66,6 +70,7 @@ export default function SubProjectFormPage({ project, subProject, usedTypes = []
 
   return (
     <FormPage
+      needsApproval={changeNeedsApproval()}
       breadcrumb={[
         { label: 'Project', href: `#/${divisionPrefix()}/projects` },
         { label: project.projectName, href: `#/${divisionPrefix()}/projects/${project.id}` },

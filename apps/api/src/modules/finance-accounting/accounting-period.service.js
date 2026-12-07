@@ -82,6 +82,12 @@ const assertPeriodOpen = async (tx, date, label = 'Tanggal') => {
   }
 };
 
+/** Versi tanpa lempar error: true kalau bulan `date` belum ditutup bukunya. */
+const isPeriodOpen = async (tx, date) => {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(${PERIOD_LOCK_KEY})::text`;
+  return !(await activeClosing(tx, periodOf(date)));
+};
+
 /** Bulan jurnal paling awal — batas "bulan pertama GL" untuk urutan penutupan. */
 const firstJournalPeriod = async (client) => {
   const first = await client.journalEntry.findFirst({ orderBy: { journalDate: 'asc' }, select: { journalDate: true } });
@@ -180,4 +186,4 @@ const reopen = async (value, { reason }, userId) => {
   });
 };
 
-module.exports = { assertPeriodOpen, list, close, reopen, BLOCKERS };
+module.exports = { assertPeriodOpen, isPeriodOpen, list, close, reopen, BLOCKERS };

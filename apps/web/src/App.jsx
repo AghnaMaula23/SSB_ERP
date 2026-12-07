@@ -8,6 +8,7 @@ import { parseIncomeRoute } from './modules/admin/income/utils/incomeRoute.js';
 import { parseEmployeeRoute } from './modules/admin/employees/utils/employeeRoute.js';
 import { parseApprovalRoute } from './modules/admin/approvals/utils/approvalRoute.js';
 import { parseFilesRoute } from './modules/admin/files/utils/filesRoute.js';
+import PendingChangeToast from './components/PendingChangeToast.jsx';
 import FieldLayout from './modules/lapangan/components/FieldLayout.jsx';
 import { parseFieldRoute } from './modules/lapangan/utils/fieldRoute.js';
 import { parseFinanceRoute } from './modules/finance/utils/financeRoute.js';
@@ -92,7 +93,7 @@ function AppLoading() {
   );
 }
 
-export default function App() {
+function AppRoutes() {
   const [route, setRoute] = useState(getInitialRoute);
   const [user, setUser] = useState(readStoredUser);
   const [authStatus, setAuthStatus] = useState(() => (localStorage.getItem('token') ? 'checking' : 'anonymous'));
@@ -255,3 +256,13 @@ export default function App() {
   return <AppLoading />;
 }
 
+
+/** Rute + notifikasi global (pengajuan perubahan ke Divisi Lapangan). */
+export default function App() {
+  return (
+    <>
+      <AppRoutes />
+      <PendingChangeToast />
+    </>
+  );
+}

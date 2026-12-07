@@ -3,7 +3,7 @@ const { httpError } = require('../../utils/error.js');
 const { assertNotFuture, todayDate } = require('../../utils/date.js');
 const { nextDocumentNumber } = require('../../utils/document-number.js');
 const { toNumber, toDateOnly, shapeActor, ACTOR_SELECT } = require('../../utils/shape.js');
-const { assertPeriodOpen } = require('./accounting-period.service.js');
+const { assertPeriodOpen, isPeriodOpen } = require('./accounting-period.service.js');
 
 // ============================================================
 // JURNAL GL (docs/claude_knowledge/plan-divisi-finance.md F1–F3, F6, F7, F24).
@@ -12,7 +12,8 @@ const { assertPeriodOpen } = require('./accounting-period.service.js');
 // postJournal di transaksi yang sama dengan aksi bisnisnya (verify, approve, validasi,
 // bayar), sehingga "sumber sah tapi jurnal belum ada" tidak mungkin terjadi. Tidak ada
 // draf, tidak ada input debit-kredit bebas. Koreksi = reverseJournal (jurnal balik
-// bertanggal hari ini) dari aksi void di modul sumber.
+// bertanggal sama dengan jurnal aslinya selama bulannya masih terbuka) dari aksi void
+// di modul sumber.
 // ============================================================
 
 const JOURNAL_DOC_TYPE = 'JRN';
@@ -77,9 +78,16 @@ const postJournal = async (tx, { sourceType, sourceId, journalDate, description,
 };
 
 /**
- * Balik jurnal NON-balik milik sumber, bertanggal hari ini (F3b-3): koreksi atas bulan
- * yang sudah ditutup masuk ke bulan berjalan. Sumber tanpa jurnal (nominal 0) → null.
- * Dibalik dua kali ditolak unique index reversal_of_journal_entry_id.
+ * Tanggal jurnal balik: SAMA dengan jurnal aslinya, supaya di Jurnal Umum (filter
+ * tanggal) dan Neraca Saldo per tanggal pasangan asli + balik selalu muncul bersama
+ * dan saling meniadakan. Kalau bulan jurnal asli sudah ditutup bukunya, koreksi masuk
+ * ke bulan berjalan (hari ini) — F3b-3.
+ */
+const reversalDateFor = async (tx, original) => (await isPeriodOpen(tx, original.journalDate) ? original.journalDate : todayDate());
+
+/**
+ * Balik jurnal NON-balik milik sumber (tanggal: reversalDateFor). Sumber tanpa jurnal
+ * (nominal 0) → null. Dibalik dua kali ditolak unique index reversal_of_journal_entry_id.
  */
 const reverseJournal = async (tx, { sourceType, sourceId, reason, userId }) => {
   const original = await tx.journalEntry.findFirst({
@@ -90,7 +98,7 @@ const reverseJournal = async (tx, { sourceType, sourceId, reason, userId }) => {
   if (original.reversedBy) throw httpError(`Jurnal ${original.journalCode} sudah pernah dibalik`, 409);
   return postJournal(tx, {
     sourceType, sourceId,
-    journalDate: todayDate(),
+    journalDate: await reversalDateFor(tx, original),
     description: `Pembatalan ${original.journalCode}: ${reason}`,
     lines: original.lines.map((l) => ({ account: l.account.accountCode, debit: toNumber(l.credit), credit: toNumber(l.debit), description: l.description })),
     context: original,
@@ -182,12 +190,24 @@ const list = async ({ page = 1, limit = 20, search, startDate, endDate, accountI
       { description: { contains: search, mode: 'insensitive' } },
     ] }),
   };
-  const [rows, total] = await Promise.all([
+  const [rows, total, amount, reversalCount, reversedCount] = await Promise.all([
     prisma.journalEntry.findMany({ where, include: LIST_INCLUDE, orderBy: [{ journalDate: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit }),
     prisma.journalEntry.count({ where }),
+    prisma.journalEntryLine.aggregate({ where: { journalEntry: where }, _sum: { debit: true } }),
+    prisma.journalEntry.count({ where: { AND: [where, { reversalOfJournalEntryId: { not: null } }] } }),
+    prisma.journalEntry.count({ where: { AND: [where, { reversedBy: { isNot: null } }] } }),
   ]);
   const codes = await sourceCodesOf(rows);
-  return { data: rows.map((r) => shapeHeader(r, codes)), total, page, limit };
+  // Ringkasan atas SELURUH jurnal yang cocok filter (bukan hanya halaman ini).
+  // Jurnal asli yang sudah dibalik + jurnal baliknya saling meniadakan; sisanya = aktif.
+  const summary = {
+    journalCount: total,
+    totalAmount: round2(toNumber(amount._sum.debit ?? 0)),
+    reversalCount,
+    reversedCount,
+    activeCount: total - reversalCount - reversedCount,
+  };
+  return { data: rows.map((r) => shapeHeader(r, codes)), total, page, limit, summary };
 };
 
 const DETAIL_INCLUDE = {
@@ -276,4 +296,4 @@ const addAdjustment = async (id, { amount, adjustmentDate, reason }, userId) => 
   return getById(created.id);
 };
 
-module.exports = { postJournal, reverseJournal, list, getById, addAdjustment, sourceCodesOf, shapeSource, SOURCE_REFS };
+module.exports = { postJournal, reverseJournal, reversalDateFor, list, getById, addAdjustment, sourceCodesOf, shapeSource, SOURCE_REFS };

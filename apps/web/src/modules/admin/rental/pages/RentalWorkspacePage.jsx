@@ -9,10 +9,10 @@ import SheetFormPage from './SheetFormPage.jsx';
 import {
   createRentalProject, createRentalUnitRequest, getRentalProject, listRentalProjects, loadRentalUnits, updateRentalProject,
 } from '../services/rentalService.js';
-import { addDemoUnit, isDemoId, listDemoRentalProjects, listDemoUnits, updateDemoRentalProject } from '../services/rentalDemoService.js';
+import { addDemoUnits, isDemoId, listDemoRentalProjects, listDemoUnits, updateDemoRentalProject } from '../services/rentalDemoService.js';
 import { buildUnits } from '../utils/rentalFormat.js';
 import { formatDate, formatNumber } from '../../project/utils/projectFormat.js';
-import { hasPermission } from '../../../../services/permissions.js';
+import { canChange, hasPermission } from '../../../../services/permissions.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
 import { parseRentalRoute } from '../utils/rentalRoute.js';
 
@@ -38,7 +38,7 @@ export default function RentalWorkspacePage({ route, onNavigate, onBackToModules
     updateProject: hasPermission('project:update'),
     // Request external rental hanya boleh dibuat pemegang equipment-request:review.
     requestUnit: hasPermission('equipment-request:review'),
-    createWorkhour: hasPermission('workhour:create'),
+    createWorkhour: canChange('workhour:create'),
   };
 
   useEffect(() => {
@@ -153,7 +153,7 @@ export default function RentalWorkspacePage({ route, onNavigate, onBackToModules
         <RentalUnitFormPage
           key={route}
           project={project}
-          onSubmitForm={(form) => (project.isDemo ? addDemoUnit(project.id, form, form.typeName || 'Unit') : createRentalUnitRequest(project.id, form))}
+          onSubmitForm={(form) => (project.isDemo ? addDemoUnits(project.id, form) : createRentalUnitRequest(project.id, form))}
           onCancel={() => onNavigate(detail)}
           onSaved={async (result) => {
             await loadUnits(project.id);

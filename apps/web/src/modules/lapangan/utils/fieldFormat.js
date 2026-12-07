@@ -51,3 +51,21 @@ export function currentUserId() {
     return undefined;
   }
 }
+
+/** Rekening tujuan transfer upah (dari master pekerja/karyawan). null kalau belum diisi. */
+export const bankAccountLabel = (row) => (row?.accountNumber
+  ? `${row.bankName ? `${row.bankName} ` : ''}${row.accountNumber}`
+  : null);
+
+/** Daftar transfer upah per pekerja satu klaim → CSV untuk diunggah/dicek di internet banking. */
+export const perWorkerCsvColumns = [
+  { label: 'Kode Pekerja', value: (row) => row.workerCode },
+  { label: 'Nama Pekerja', value: (row) => row.workerName },
+  { label: 'Bank', value: (row) => row.bankName || '' },
+  { label: 'No. Rekening', value: (row) => row.accountNumber || '' },
+  { label: 'Atas Nama', value: (row) => row.accountName || (row.accountNumber ? row.workerName : '') },
+  { label: 'Hari', value: (row) => row.days },
+  { label: 'Upah', value: (row) => row.totalDailyWage },
+  { label: 'Lembur', value: (row) => row.totalOvertime },
+  { label: 'Total Transfer', value: (row) => row.totalWage },
+];

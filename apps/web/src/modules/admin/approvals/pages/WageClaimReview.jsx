@@ -7,7 +7,8 @@ import { hasPermission } from '../../../../services/permissions.js';
 import { DecisionTrail, InfoGrid } from '../../../lapangan/components/FieldUi.jsx';
 import { useRecord } from '../../../lapangan/hooks/useFieldData.js';
 import { approveWageClaim, getWageClaim, rejectWageClaim, validateWageClaim } from '../../../lapangan/services/fieldService.js';
-import { REQUEST_STATUS, stageLabel } from '../../../lapangan/utils/fieldFormat.js';
+import { REQUEST_STATUS, bankAccountLabel, perWorkerCsvColumns, stageLabel } from '../../../lapangan/utils/fieldFormat.js';
+import { downloadCsv } from '../../../../utils/csv.js';
 import { currentUserId } from '../utils/approvalFormat.js';
 
 const STAGES = {
@@ -95,10 +96,16 @@ export default function WageClaimReview({ recordId, onDone, stage = 'admin' }) {
             claim.notes && ['Catatan', claim.notes],
           ]} />
           <section className="table-container" aria-label="Rekap per pekerja">
-            <div className="border-b border-slate-200 bg-slate-50 px-4 py-3"><h2 className="text-sm font-bold text-slate-900">Rekap per Pekerja</h2></div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
+              <h2 className="text-sm font-bold text-slate-900">Rekap per Pekerja</h2>
+              <button type="button" onClick={() => downloadCsv(`transfer-upah-${claim.claimCode}.csv`, claim.perWorker, perWorkerCsvColumns)} disabled={!claim.perWorker.length} className="btn btn-secondary text-[11px]">⬇ Daftar Transfer (CSV)</button>
+            </div>
             <ResponsiveTable
               columns={[
                 { key: 'name', label: 'Pekerja', primary: true, render: (row) => <span className="font-semibold text-slate-900">{row.workerName}</span> },
+                { key: 'bank', label: 'Rekening', render: (row) => (bankAccountLabel(row)
+                  ? <span className="text-xs"><span className="font-mono">{bankAccountLabel(row)}</span>{row.accountName && row.accountName !== row.workerName && <span className="block text-[11px] text-slate-500">a.n. {row.accountName}</span>}</span>
+                  : <span className="text-[11px] text-amber-700">Belum diisi</span>) },
                 { key: 'days', label: 'Hari', align: 'right', render: (row) => <span className="text-xs">{row.days}</span> },
                 { key: 'wage', label: 'Upah', align: 'right', render: (row) => <span className="font-mono text-xs">{formatCurrency(row.totalDailyWage)}</span> },
                 { key: 'overtime', label: 'Lembur', align: 'right', render: (row) => <span className="font-mono text-xs">{formatCurrency(row.totalOvertime)}</span> },

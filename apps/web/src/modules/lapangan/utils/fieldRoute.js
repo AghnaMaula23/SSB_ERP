@@ -19,6 +19,7 @@ const isId = (value) => /^\d+$/.test(value || '');
  *   lapangan/kas/laporan/:id                        detail laporan
  *   lapangan/upah[/new|/:id]                        klaim upah
  *   lapangan/upah/:id/bukti/new                     unggah bukti bayar
+ *   lapangan/approval[/:id]                         Approval Center: perubahan data project dari Admin
  * Balikan `{ section, view, id, childId }` atau null.
  */
 export function parseFieldRoute(route) {
@@ -33,6 +34,11 @@ export function parseFieldRoute(route) {
     if (size === 3 && b === 'new') return result('report-new');
     if (size === 3 && isId(b)) return result('report-detail', b);
     if (size === 4 && isId(b) && c === 'edit') return result('report-edit', b);
+    return null;
+  }
+  if (section === 'approval') {
+    if (size === 1) return result('list');
+    if (size === 2 && isId(a)) return result('detail', a);
     return null;
   }
   if (!['material', 'alat', 'kas', 'upah'].includes(section)) return null;

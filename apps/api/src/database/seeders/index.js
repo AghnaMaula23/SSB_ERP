@@ -161,6 +161,11 @@ const PERMISSIONS = [
   { module: 'payroll',      action: 'read',   label: 'Lihat payroll bulanan karyawan tetap' },
   { module: 'payroll',      action: 'create', label: 'Buat, susun komponen, finalisasi, dan batalkan payroll (Finance)' },
   { module: 'payroll',      action: 'pay',    label: 'Tandai payroll dibayar & void (Finance) — menjurnal beban gaji' },
+  // Approval Center Lapangan: perubahan data project oleh Admin (header, tahapan, pekerja,
+  // progress, log tenaga kerja, jam kerja alat, stok material) menunggu persetujuan Lapangan
+  { module: 'project-change', action: 'read',    label: 'Lihat pengajuan perubahan data project' },
+  { module: 'project-change', action: 'request', label: 'Ajukan perubahan data project — ditulis setelah disetujui Lapangan (Admin)' },
+  { module: 'project-change', action: 'approve', label: 'Setujui/tolak pengajuan perubahan data project (Lapangan)' },
 ];
 
 // Kategori kas Divisi Alat. Data master, bukan data demo — sistem tidak bisa
@@ -246,6 +251,9 @@ const ROLE_PERMISSIONS = {
     'income:read', 'income:create',
     // Admin pemilik master karyawan tetap (F26) — TANPA compensation/payroll: nominal gaji milik Finance (F29)
     'employee:read', 'employee:create', 'employee:update',
+    // Perubahan Admin di dalam project (termasuk data lapangan) DIAJUKAN, bukan langsung
+    // ditulis — dijalankan setelah Divisi Lapangan menyetujui (Approval Center Lapangan)
+    'project-change:read', 'project-change:request',
   ],
   // Finance hanya menyentuh sisi persetujuan dana, bukan operasional alat
   // `cash:read` dipakai layar approval untuk menampilkan proyeksi saldo setelah
@@ -331,7 +339,9 @@ const ROLE_PERMISSIONS = {
     // Lapangan pengaju dana operasional — tanpa validate/approve
     'field-cash:read', 'field-cash:create',
     // Lapangan mengajukan klaim upah, membayar pekerja, lalu mengunggah bukti
-    'labor-claim:read', 'labor-claim:create'],
+    'labor-claim:read', 'labor-claim:create',
+    // Lapangan memutuskan perubahan data project yang diajukan Admin
+    'project-change:read', 'project-change:approve'],
 };
 
 async function main() {

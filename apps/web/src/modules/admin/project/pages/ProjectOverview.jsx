@@ -6,6 +6,7 @@ import {
   PROJECT_STATUS, STATUS_TRANSITIONS, formatCurrency, formatDate, formatVolume,
   overallProgress, projectSchedule, subProjectTypeLabel,
 } from '../utils/projectFormat.js';
+import { isPendingApproval } from '../../../../services/api.js';
 
 const STAGE_ACTIONS = {
   active: { label: 'Aktifkan', confirm: 'Aktifkan tahapan ini? Lapangan bisa mulai mencatat progress harian.' },
@@ -133,7 +134,7 @@ export default function ProjectOverview({ project, stagesEntry, permissions, onP
       onProjectChanged(updated);
       setNotice({ tone: 'success', text: `Status project diubah menjadi "${PROJECT_STATUS[status]?.label || status}".` });
     } catch (error) {
-      setNotice({ tone: 'error', text: error.message });
+      setNotice({ tone: isPendingApproval(error) ? 'warning' : 'error', text: error.message });
     } finally {
       setBusy(false);
     }
@@ -152,7 +153,14 @@ export default function ProjectOverview({ project, stagesEntry, permissions, onP
     setBusy(true);
     setNotice({ tone: 'success', text: '' });
     try {
-      if (running) await changeSubProjectStatus(project.id, running.id, 'completed');
+      if (running) {
+        try {
+          await changeSubProjectStatus(project.id, running.id, 'completed');
+        } catch (error) {
+          // Admin: menutup tahapan berjalan ikut diajukan; Lapangan menyetujui berurutan
+          if (!isPendingApproval(error)) throw error;
+        }
+      }
       const updated = await changeSubProjectStatus(project.id, stage.id, status);
       await onReloadStages();
       // Backend mengizinkan tahapan aktif di luar urutan, tapi memperingatkan.
@@ -160,6 +168,12 @@ export default function ProjectOverview({ project, stagesEntry, permissions, onP
         ? { tone: 'warning', text: updated.sequenceWarning.message }
         : { tone: 'success', text: `${subProjectTypeLabel(stage.subProjectType)} kini berstatus "${PROJECT_STATUS[status]?.label || status}".` });
     } catch (error) {
+      if (isPendingApproval(error)) {
+        setNotice({ tone: 'warning', text: running
+          ? `${error.message} Penutupan "${subProjectTypeLabel(running.subProjectType)}" juga diajukan — setujui berurutan dari yang terlama.`
+          : error.message });
+        return;
+      }
       setNotice({ tone: 'error', text: error.message });
       // 409 = status tahapan berubah di tempat lain; samakan tampilan dengan database.
       if (error.status === 409) await onReloadStages().catch(() => {});

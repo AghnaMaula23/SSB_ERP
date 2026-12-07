@@ -46,7 +46,11 @@ const DETAIL_INCLUDE = {
   adminValidatedByUser: { select: ACTOR_SELECT },
   financeReviewedByUser: { select: ACTOR_SELECT },
   cancelledByUser: { select: ACTOR_SELECT },
-  items: { orderBy: [{ workDate: 'asc' }, { workerName: 'asc' }] },
+  items: {
+    orderBy: [{ workDate: 'asc' }, { workerName: 'asc' }],
+    // Rekening dibaca dari master pekerja saat ini (acuan transfer), bukan disalin ke klaim
+    include: { projectWorker: { select: { bankName: true, accountNumber: true, accountName: true } } },
+  },
   paymentProofs: { select: PROOF_SELECT, orderBy: { id: 'asc' } },
 };
 
@@ -140,12 +144,14 @@ const shapeItem = (item) => {
   };
 };
 
-/** Rekap per orang untuk pemeriksa klaim: hari, upah, lembur, total. */
-const perWorkerOf = (items) => {
+/** Rekap per orang untuk pemeriksa klaim: hari, upah, lembur, total, rekening tujuan. */
+const perWorkerOf = (items, bankByWorker = new Map()) => {
   const byWorker = new Map();
   for (const i of items) {
+    const bank = bankByWorker.get(i.projectWorkerId);
     const w = byWorker.get(i.projectWorkerId) ?? {
       projectWorkerId: i.projectWorkerId, workerCode: i.workerCode, workerName: i.workerName,
+      bankName: bank?.bankName ?? null, accountNumber: bank?.accountNumber ?? null, accountName: bank?.accountName ?? null,
       days: 0, totalDailyWage: 0, totalOvertime: 0, totalWage: 0,
     };
     w.days += 1;
@@ -198,7 +204,7 @@ const shapeDetail = (row) => {
     cancelledAt: row.cancelledAt,
     cancelReason: row.cancelReason,
     items,
-    perWorker: perWorkerOf(items),
+    perWorker: perWorkerOf(items, new Map(row.items.filter((i) => i.projectWorker).map((i) => [i.projectWorkerId, i.projectWorker]))),
     paymentProofs: row.paymentProofs.map(shapeProof),
   };
 };

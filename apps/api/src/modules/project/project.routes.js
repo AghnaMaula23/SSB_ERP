@@ -2,7 +2,9 @@ const { Router } = require('express');
 const { body, param, query } = require('express-validator');
 const controller = require('./project.controller.js');
 const validate = require('../../middleware/validate.js');
+const { uploadMany } = require('../../middleware/upload.js');
 const { authenticate, authorize } = require('../../middleware/auth.js');
+const { changeGate, changeHandler } = require('../project-change/project-change.gate.js');
 
 const router = Router();
 
@@ -94,13 +96,13 @@ const mountProjectType = (path, kind, { createRules, updateRules }) => {
   router.post(base, authorize('project:create'), kindMiddleware,
     validate(createRules), controller.createProject);
 
-  router.put(`${base}/:id`, authorize('project:update'), kindMiddleware,
-    validate([idParam, ...updateRules]), controller.updateProject);
+  router.put(`${base}/:id`, changeGate('project.update'), kindMiddleware,
+    validate([idParam, ...updateRules]), changeHandler('project.update', controller.updateProject));
 
   // Status diubah lewat endpoint sendiri, bukan lewat PUT — supaya perubahan
   // status tidak pernah terjadi sebagai efek samping edit data biasa.
-  router.put(`${base}/:id/status`, authorize('project:update'), kindMiddleware,
-    validate([idParam, statusBodyRule(PROJECT_STATUSES)]), controller.changeProjectStatus);
+  router.put(`${base}/:id/status`, changeGate('project.status'), kindMiddleware,
+    validate([idParam, statusBodyRule(PROJECT_STATUSES)]), changeHandler('project.status', controller.changeProjectStatus));
 };
 
 mountProjectType('construction', 'construction', {
@@ -126,12 +128,33 @@ mountProjectType('external-rental', 'external-rental', {
 const fieldPicRule = body('fieldPicId').not().exists()
   .withMessage('fieldPicId tidak dipakai lagi: request material & delivery supply dicatat Divisi Lapangan mana pun');
 
+// Item material kontrak supply — daftar utuh (seperti baris item PO). Satuan
+// TIDAK diterima: milik jenis material (keputusan D1).
+const supplyItemRules = [
+  body('items').optional().isArray({ max: 50 }).withMessage('items harus array, maksimal 50 baris'),
+  body('items.*.materialTypeId').isInt({ min: 1 }).withMessage('Jenis material wajib dipilih').toInt(),
+  body('items.*.targetQuantity').optional({ values: 'null' }).isFloat({ gt: 0 }).withMessage('Target volume harus lebih dari 0'),
+  body('items.*.unitPrice').optional({ values: 'null' }).isFloat({ min: 0 }).withMessage('Harga satuan tidak boleh negatif'),
+  body('items.*.notes').optional({ values: 'null' }).isString().trim().isLength({ max: 500 }).withMessage('Catatan item maksimal 500 karakter'),
+  body('items.*.unit').not().exists().withMessage('Satuan mengikuti jenis material dan tidak bisa dikirim per baris'),
+];
+
 mountProjectType('external-supply', 'external-supply', {
   createRules: [nameRule('supplyProjectName', 'Nama supply project'), ...rejectSystemManaged('supplyProjectCode'),
-    ...commonProjectRules, ...contractRules, fieldPicRule],
+    ...commonProjectRules, ...contractRules, fieldPicRule, ...supplyItemRules],
   updateRules: [optionalNameRule('supplyProjectName', 'Nama supply project'),
-    ...commonProjectRules, ...contractRules, fieldPicRule],
+    ...commonProjectRules, ...contractRules, fieldPicRule, ...supplyItemRules],
 });
+
+// Foto/scan surat kontrak supply (SPK, PO client). File diperiksa jenis & ukurannya
+// (profil `evidence`) sebelum validator berjalan. Unduh lewat GET /api/files/:id/url.
+router.post('/external-supply/:id/letters', authorize('project:update'),
+  uploadMany('files', 'evidence', { min: 1, max: 10 }),
+  validate([idParam]), controller.addSupplyLetters);
+
+router.delete('/external-supply/:id/letters/:fileId', authorize('project:update'),
+  validate([idParam, param('fileId').isInt({ min: 1 }).withMessage('fileId tidak valid').toInt()]),
+  controller.removeSupplyLetter);
 
 // ============================================================
 // SUB-PROJECTS — /api/projects/construction/:projectId/sub-projects
@@ -168,14 +191,14 @@ router.get(`${SUB}/:id`, authorize('sub-project:read'),
 router.get('/construction/:projectId/sub-projects/:subProjectId/progress', authorize('sub-project:read'),
   validate([projectIdParam, subProjectIdParam]), controller.subProjectProgress);
 
-router.post(SUB, authorize('sub-project:create'),
+router.post(SUB, changeGate('sub-project.create'),
   validate([projectIdParam,
     body('subProjectType').isIn(SUB_PROJECT_TYPES)
       .withMessage(`subProjectType harus salah satu dari: ${SUB_PROJECT_TYPES.join(', ')}`),
     ...subProjectContractRules]),
-  controller.createSubProject);
+  changeHandler('sub-project.create', controller.createSubProject));
 
-router.put(`${SUB}/:id`, authorize('sub-project:update'),
+router.put(`${SUB}/:id`, changeGate('sub-project.update'),
   validate([projectIdParam, idParam,
     // Tipe tahapan immutable — dia bagian dari identitas unique-nya bersama project
     body('subProjectType').not().exists()
@@ -184,11 +207,11 @@ router.put(`${SUB}/:id`, authorize('sub-project:update'),
     body('volumeUnit').optional().trim().notEmpty().withMessage('volumeUnit tidak boleh kosong')
       .isLength({ max: 30 }).withMessage('volumeUnit maksimal 30 karakter'),
     ...subProjectContractRules.slice(2)]),
-  controller.updateSubProject);
+  changeHandler('sub-project.update', controller.updateSubProject));
 
-router.put(`${SUB}/:id/status`, authorize('sub-project:update'),
+router.put(`${SUB}/:id/status`, changeGate('sub-project.status'),
   validate([projectIdParam, idParam, statusBodyRule(SUB_PROJECT_STATUSES)]),
-  controller.changeSubProjectStatus);
+  changeHandler('sub-project.status', controller.changeSubProjectStatus));
 
 // ============================================================
 // DAILY PROGRESS — /api/projects/sub-projects/:subProjectId/progress-logs
@@ -224,16 +247,16 @@ router.get(LOGS, authorize('progress:read'),
 router.get(`${LOGS}/:id`, authorize('progress:read'),
   validate([subProjectIdParam, idParam]), controller.detailProgressLog);
 
-router.post(LOGS, authorize('progress:create'),
+router.post(LOGS, changeGate('progress.create'),
   validate([subProjectIdParam,
     body('progressDate').isISO8601().withMessage('progressDate wajib diisi dan harus tanggal ISO (YYYY-MM-DD)'),
     body('realizedVolume').isFloat({ min: 0 }).withMessage('realizedVolume wajib diisi dan tidak boleh negatif').toFloat(),
     body('notes').optional({ nullable: true }).trim(),
     ...fieldConditionRules,
     ...rejectSystemManaged('status', 'validatedBy', 'validatedAt', 'createdBy')]),
-  controller.createProgressLog);
+  changeHandler('progress.create', controller.createProgressLog));
 
-router.put(`${LOGS}/:id`, authorize('progress:create'),
+router.put(`${LOGS}/:id`, changeGate('progress.update'),
   validate([subProjectIdParam, idParam,
     // Tanggal immutable — dia identitas unique-nya bersama sub-project. Salah
     // tanggal berarti barisnya salah, bukan tanggalnya perlu digeser.
@@ -243,7 +266,7 @@ router.put(`${LOGS}/:id`, authorize('progress:create'),
     body('notes').optional({ nullable: true }).trim(),
     ...fieldConditionRules,
     ...rejectSystemManaged('status', 'validatedBy', 'validatedAt')]),
-  controller.updateProgressLog);
+  changeHandler('progress.update', controller.updateProgressLog));
 
 /**
  * Gerbang validasi Admin — inilah yang memisahkan catatan lapangan dari angka

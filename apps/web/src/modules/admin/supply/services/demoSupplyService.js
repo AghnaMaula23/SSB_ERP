@@ -68,6 +68,17 @@ export async function updateDemoSupplyProject(id, form) {
     contractNo: form.contractNo.trim() || null,
     contractStartDate: form.contractStartDate || null,
     contractEndDate: form.contractEndDate || null,
+    // Kontrak contoh menyimpan item apa adanya dari form (nama & satuan ikut disalin)
+    items: (form.items || []).filter((item) => item.materialTypeId).map((item, index) => ({
+      id: `demo-item-${index + 1}`,
+      materialTypeId: Number(item.materialTypeId),
+      materialType: { id: Number(item.materialTypeId), materialName: item.materialName || 'Material', unit: item.unit || '' },
+      unit: item.unit || '',
+      targetQuantity: item.targetQuantity === '' ? null : Number(item.targetQuantity),
+      unitPrice: item.unitPrice === '' ? null : Number(item.unitPrice),
+      estimatedValue: item.targetQuantity !== '' && item.unitPrice !== '' ? Number(item.targetQuantity) * Number(item.unitPrice) : null,
+      notes: item.notes?.trim() || null,
+    })),
   };
   write(rows);
   return rows[index];

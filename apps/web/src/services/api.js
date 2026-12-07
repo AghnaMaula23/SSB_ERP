@@ -10,6 +10,25 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Server menjawab 202: perubahan Admin di dalam project DIAJUKAN ke Divisi Lapangan,
+ * belum ditulis. Dilempar (bukan dikembalikan) supaya layar tidak memperlakukan isi
+ * pengajuan sebagai data project. Layar yang mengenalnya (`isPendingApproval`) cukup
+ * kembali; notifikasinya ditampilkan global oleh PendingChangeToast.
+ */
+export class PendingApprovalError extends ApiError {
+  constructor(message, changeRequest) {
+    super(message, { status: 202, payload: changeRequest });
+    this.name = 'PendingApprovalError';
+    this.pendingApproval = true;
+    this.changeRequest = changeRequest;
+  }
+}
+
+export const isPendingApproval = (error) => error?.pendingApproval === true;
+
+export const PENDING_CHANGE_EVENT = 'project-change:submitted';
+
 function isJsonBody(body, headers) {
   if (!body || typeof FormData !== 'undefined' && body instanceof FormData) return false;
   if (typeof body !== 'string') return false;
@@ -73,6 +92,14 @@ async function sendRequest(path, options) {
       errors: typeof payload === 'object' ? payload?.errors || [] : [],
       payload,
     });
+  }
+
+  if (response.status === 202 && payload?.meta?.pendingApproval) {
+    const message = payload.message || 'Perubahan diajukan ke Divisi Lapangan.';
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(PENDING_CHANGE_EVENT, { detail: { message, changeRequest: payload.data } }));
+    }
+    throw new PendingApprovalError(message, payload.data);
   }
 
   if (payload?.meta) return { data: payload.data, ...payload.meta };

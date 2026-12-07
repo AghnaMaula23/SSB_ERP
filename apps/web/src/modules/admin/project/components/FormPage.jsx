@@ -4,7 +4,11 @@ import { Breadcrumb } from './ProjectUi.jsx';
  * Kerangka halaman form: breadcrumb, judul berikon, kartu isi, dan footer
  * aksi. Dipakai form project dan sub-project yang tampil sebagai halaman.
  */
-export default function FormPage({ breadcrumb, icon, title, subtitle, busy = false, onCancel, onSubmit, submitLabel, footerNote, aside, children }) {
+/**
+ * `needsApproval`: simpan = DIAJUKAN ke Divisi Lapangan (Admin, Approval Center
+ * Lapangan) — tombol & keterangan menyesuaikan supaya tidak terkesan langsung tersimpan.
+ */
+export default function FormPage({ breadcrumb, icon, title, subtitle, busy = false, onCancel, onSubmit, submitLabel, footerNote, aside, needsApproval = false, children }) {
   return (
     <>
       <Breadcrumb items={breadcrumb} />
@@ -20,12 +24,17 @@ export default function FormPage({ breadcrumb, icon, title, subtitle, busy = fal
           ke form di layar lebar, tidak terlempar ke tepi kanan. */}
       <div className={`grid items-start gap-5 ${aside ? 'max-w-6xl xl:grid-cols-[minmax(0,1fr)_18rem]' : 'max-w-3xl'}`}>
         <form onSubmit={onSubmit} noValidate className="card-panel min-w-0 overflow-hidden">
+          {needsApproval && (
+            <p className="border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-[11px] leading-relaxed text-amber-800 sm:px-6">
+              ⏳ Perubahan ini <strong>diajukan ke Divisi Lapangan</strong> dan baru tersimpan setelah disetujui. Pantau di Pusat Approval › Pengajuan ke Lapangan.
+            </p>
+          )}
           <div className="space-y-5 px-4 py-5 sm:px-6 sm:py-6">{children}</div>
           <footer className="flex flex-col gap-3 border-t border-slate-200 bg-slate-50 px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:px-6">
             {footerNote && <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-slate-500">{footerNote}</p>}
             <div className="ml-auto flex w-full gap-2 sm:w-auto">
               <button type="button" onClick={onCancel} disabled={busy} className="btn btn-secondary min-h-11 flex-1 text-xs sm:min-h-0 sm:flex-none">Batal</button>
-              <button type="submit" disabled={busy} className="btn btn-primary min-h-11 flex-1 text-xs sm:min-h-0 sm:flex-none">{busy ? 'Menyimpan...' : submitLabel}</button>
+              <button type="submit" disabled={busy} className="btn btn-primary min-h-11 flex-1 text-xs sm:min-h-0 sm:flex-none">{busy ? (needsApproval ? 'Mengajukan...' : 'Menyimpan...') : needsApproval ? 'Ajukan ke Lapangan' : submitLabel}</button>
             </div>
           </footer>
         </form>

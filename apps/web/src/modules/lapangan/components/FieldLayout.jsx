@@ -2,16 +2,18 @@ import DivisionLayout from '../../../components/DivisionLayout.jsx';
 import { Notice } from '../../admin/project/components/ProjectUi.jsx';
 import { hasPermission } from '../../../services/permissions.js';
 
-// Menu utama Divisi Lapangan. Project, Supply & Rental memakai halaman yang sama dengan
-// Admin (tombolnya disaring per permission); sisanya milik modul ini.
+// Menu utama Divisi Lapangan. Project memakai halaman yang sama dengan Admin (tombolnya
+// disaring per permission); sisanya milik modul ini. Supply & Rental tidak lagi tampil
+// di menu Lapangan (Des 2026) — kontraknya dikelola Admin; surat jalan supply tetap
+// dicatat lewat Request Material.
 const RAIL_ITEMS = [
   { key: 'project', label: 'Project', icon: '🏗️', route: 'lapangan/projects' },
-  { key: 'supply', label: 'Supply', icon: '🚚', route: 'lapangan/supply' },
-  { key: 'rental', label: 'Rental', icon: '🛠️', route: 'lapangan/rental' },
   { key: 'material', label: 'Request Material', icon: '🧱', route: 'lapangan/material' },
   { key: 'alat', label: 'Request Alat', icon: '🚜', route: 'lapangan/alat' },
   { key: 'kas', label: 'Kas Lapangan', icon: '💵', route: 'lapangan/kas' },
   { key: 'upah', label: 'Upah Pekerja', icon: '👷', route: 'lapangan/upah' },
+  // Perubahan data project yang diajukan Admin — disetujui/ditolak Lapangan
+  { key: 'approval', label: 'Approval Center', icon: '✅', route: 'lapangan/approval' },
 ];
 
 const BRAND = { title: 'Divisi Lapangan', subtitle: 'Field Workspace' };

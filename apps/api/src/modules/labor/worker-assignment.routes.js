@@ -2,6 +2,7 @@ const { Router } = require('express');
 const { body, param, query } = require('express-validator');
 const validate = require('../../middleware/validate.js');
 const { authenticate, authorize } = require('../../middleware/auth.js');
+const { changeGate, changeHandler } = require('../project-change/project-change.gate.js');
 const controller = require('./worker-assignment.controller.js');
 
 // ============================================================
@@ -57,8 +58,8 @@ const updateRules = [
 
 router.get('/', authorize('worker:read'), validate(listRules), controller.list);
 router.get('/:id', authorize('worker:read'), validate([idParam]), controller.detail);
-router.post('/', authorize('worker:create'), validate(createRules), controller.create);
-router.put('/:id', authorize('worker:update'), validate(updateRules), controller.update);
-router.delete('/:id', authorize('worker:delete'), validate([idParam]), controller.remove);
+router.post('/', changeGate('assignment.create'), validate(createRules), changeHandler('assignment.create', controller.create));
+router.put('/:id', changeGate('assignment.update'), validate(updateRules), changeHandler('assignment.update', controller.update));
+router.delete('/:id', changeGate('assignment.delete'), validate([idParam]), changeHandler('assignment.delete', controller.remove));
 
 module.exports = router;

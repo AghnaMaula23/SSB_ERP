@@ -5,6 +5,7 @@ import { ASSIGNMENT_STATUS, WORKER_TYPES, assignmentStatus, deleteAssignment, en
 import { formatCurrency, formatDate, initials, stageCrumbs, todayIso } from '../utils/projectFormat.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
 import { hasPermission } from '../../../../services/permissions.js';
+import { isPendingApproval } from '../../../../services/api.js';
 
 /** Pekerja yang ditugaskan di tahapan ini — GET /api/worker-assignments?subProjectId=. */
 export default function WorkersPage({ project, stage, initialNotice }) {
@@ -52,7 +53,8 @@ export default function WorkersPage({ project, stage, initialNotice }) {
       setNotice(successMessage);
       setReloadKey((key) => key + 1);
     } catch (error) {
-      setActionError(error.message);
+      if (isPendingApproval(error)) setNotice(error.message);
+      else setActionError(error.message);
     } finally {
       setBusyId(null);
     }

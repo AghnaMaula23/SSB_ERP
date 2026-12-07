@@ -64,6 +64,11 @@ const OWNERS = [
     find: (fileId) => prisma.projectFile.findUnique({ where: { fileId }, select: { id: true } }),
   },
   {
+    prefix: 'supply-letters',
+    permission: 'project:read',
+    find: (fileId) => prisma.externalSupplyProjectFile.findUnique({ where: { fileId }, select: { id: true } }),
+  },
+  {
     prefix: 'closing-archives',
     permission: 'project-file:read',
     find: (fileId) => prisma.projectClosingArchive.findUnique({ where: { fileId }, select: { id: true } }),

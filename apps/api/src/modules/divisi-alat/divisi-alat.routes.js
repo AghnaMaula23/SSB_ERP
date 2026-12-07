@@ -5,6 +5,7 @@ const maintenance = require('./maintenance.controller.js');
 const damage = require('./damage.controller.js');
 const validate = require('../../middleware/validate.js');
 const { authenticate, authorize } = require('../../middleware/auth.js');
+const { changeGate, changeHandler } = require('../project-change/project-change.gate.js');
 
 const router = Router();
 
@@ -141,7 +142,7 @@ router.delete('/items/:id', authorize('equipment:delete'), validate([idParam]), 
 
 // Role lapangan yang mencatat jam kerja alat di lokasi
 router.post('/workhour-logs',
-  authorize('workhour:create'),
+  changeGate('workhour.create'),
   validate([
     // equipmentItemId HANYA untuk manual_adjustment. Untuk internal_project dan
     // external_rental dia diturunkan sistem dari alokasi/pool item — service
@@ -176,12 +177,12 @@ router.post('/workhour-logs',
     body('description').optional({ nullable: true }).trim(),
     ...VOID_FIELDS_REJECTED,
   ]),
-  controller.createWorkhourLog);
+  changeHandler('workhour.create', controller.createWorkhourLog));
 
 // Timesheet rental satu unit satu tanggal: semua sesi masuk dalam satu transaksi.
 // totalWorkhour dihitung sistem dari jam mulai/selesai dikurangi jeda.
 router.post('/workhour-logs/rental-sheet',
-  authorize('workhour:create'),
+  changeGate('workhour.rental-sheet'),
   validate([
     body('equipmentPoolItemId').isInt({ min: 1 }).withMessage('equipmentPoolItemId wajib diisi').toInt(),
     body('workDate').notEmpty().withMessage('Tanggal kerja wajib diisi')
@@ -198,16 +199,16 @@ router.post('/workhour-logs/rental-sheet',
       .withMessage('totalWorkhour dihitung sistem dari jam mulai/selesai — jangan dikirim'),
     body('sessions.*.description').optional({ nullable: true }).trim(),
   ]),
-  controller.createRentalSheet);
+  changeHandler('workhour.rental-sheet', controller.createRentalSheet));
 
 // Log tidak pernah diubah: salah input dibatalkan, lalu dicatat ulang
 router.put('/workhour-logs/:id/void',
-  authorize('workhour:update'),
+  changeGate('workhour.void'),
   validate([
     idParam,
     body('reason').trim().notEmpty().withMessage('Alasan pembatalan wajib diisi'),
   ]),
-  controller.voidWorkhourLog);
+  changeHandler('workhour.void', controller.voidWorkhourLog));
 
 router.get('/items/:itemId/workhour-logs',
   authorize('workhour:read'),

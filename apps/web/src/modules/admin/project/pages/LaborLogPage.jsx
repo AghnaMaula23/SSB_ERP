@@ -4,8 +4,9 @@ import { Breadcrumb, MetricCard, Notice, PageHeader } from '../components/Projec
 import { deleteLaborLog, listLaborLogs } from '../services/workerService.js';
 import { actorName, formatCurrency, formatDate, stageCrumbs } from '../utils/projectFormat.js';
 import { Pager } from '../../approvals/components/ApprovalUi.jsx';
-import { hasPermission } from '../../../../services/permissions.js';
+import { canChange } from '../../../../services/permissions.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
+import { isPendingApproval } from '../../../../services/api.js';
 
 const PAGE_SIZE = 20;
 
@@ -22,9 +23,10 @@ export default function LaborLogPage({ project, stage, initialNotice }) {
   const [actionError, setActionError] = useState('');
   const [busyId, setBusyId] = useState(null);
   const base = `#/${divisionPrefix()}/projects/${project.id}/sub/${stage.id}/log`;
-  const canCreate = hasPermission('labor-log:create');
-  const canUpdate = hasPermission('labor-log:update');
-  const canDelete = hasPermission('labor-log:delete');
+  // Admin ikut mencatat/mengubah, tapi lewat persetujuan Lapangan (Approval Center)
+  const canCreate = canChange('labor-log:create');
+  const canUpdate = canChange('labor-log:update');
+  const canDelete = canChange('labor-log:delete');
   const stageActive = stage.status === 'active';
 
   useEffect(() => {
@@ -44,7 +46,8 @@ export default function LaborLogPage({ project, stage, initialNotice }) {
       setNotice(`Log ${formatDate(row.workDate)} dihapus.`);
       setReloadKey((key) => key + 1);
     } catch (error) {
-      setActionError(error.message);
+      if (isPendingApproval(error)) setNotice(error.message);
+      else setActionError(error.message);
     } finally {
       setBusyId(null);
     }

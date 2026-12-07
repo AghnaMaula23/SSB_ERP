@@ -4,6 +4,8 @@ import { EmptyPanel, LoadingPanel } from '../components/ProjectUi.jsx';
 import { WORKER_TYPES, createLaborLog, getLaborLog, listAllWorkers, listAssignmentsOn, quickCreateWorker, updateLaborLog } from '../services/workerService.js';
 import { formatCurrency, formatDate, stageCrumbs, todayIso } from '../utils/projectFormat.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
+import { isPendingApproval } from '../../../../services/api.js';
+import { changeNeedsApproval } from '../../../../services/permissions.js';
 
 const fromAssignment = (row) => ({
   workerId: row.worker.id,
@@ -104,6 +106,11 @@ export default function LaborLogFormPage({ project, stage, logId, onCancel, onSa
       addWorker(worker);
       setQuickName('');
     } catch (error) {
+      if (isPendingApproval(error)) {
+        setQuickName('');
+        setFormError('Pekerja baru diajukan ke Divisi Lapangan — bisa dipilih setelah disetujui.');
+        return;
+      }
       setFormError(error.message);
     }
   };
@@ -135,6 +142,7 @@ export default function LaborLogFormPage({ project, stage, logId, onCancel, onSa
       else await createLaborLog(stage.id, workDate, notes, items);
       onSaved(`Log ${formatDate(workDate)} tersimpan: ${items.length} pekerja, ${formatCurrency(total)}.`);
     } catch (error) {
+      if (isPendingApproval(error)) { onCancel(); return; }
       setFormError(error.message);
       setBusy(false);
     }
@@ -150,6 +158,7 @@ export default function LaborLogFormPage({ project, stage, logId, onCancel, onSa
 
   return (
     <FormPage
+      needsApproval={changeNeedsApproval()}
       breadcrumb={stageCrumbs(project, stage, { label: 'Log Harian', href: `#/${divisionPrefix()}/projects/${project.id}/sub/${stage.id}/log` }, { label: isEdit ? formatDate(workDate) : 'Catat Log' })}
       icon="📝"
       title={isEdit ? `Ubah Log ${formatDate(workDate)}` : 'Catat Log Harian'}

@@ -47,6 +47,9 @@ model User {
   fieldConditionsCreated      FieldConditionLog[]     @relation("FieldConditionCreatedBy")
   equipmentPoolsCreated       EquipmentPool[]         @relation("EquipmentPoolCreatedBy")
 
+  projectChangesRequested ProjectChangeRequest[] @relation("ProjectChangeRequestedBy")
+  projectChangesDecided   ProjectChangeRequest[] @relation("ProjectChangeDecidedBy")
+
   allocationsAllocated SubProjectEquipmentAllocation[] @relation("AllocationAllocatedBy")
   allocationsReceived  SubProjectEquipmentAllocation[] @relation("AllocationReceivedBy")
 
@@ -1034,9 +1037,47 @@ model ExternalSupplyProject {
   closingArchives ProjectClosingArchive[]
   journalEntries  JournalEntry[]
   incomeRecords   IncomeRecord[]
+  items           ExternalSupplyProjectItem[]
+  letterFiles     ExternalSupplyProjectFile[]
 
   @@index([status])
   @@map("external_supply_projects")
+}
+
+/// Item material kontrak supply — diisi Admin saat membuat transaksi supply,
+/// seperti baris item PO. Satu baris per jenis material per kontrak; satuan
+/// milik jenis material (keputusan D1). Target & harga opsional — realisasi
+/// tetap dihitung dari delivery saat dibaca.
+model ExternalSupplyProjectItem {
+  id                      Int      @id @default(autoincrement())
+  externalSupplyProjectId Int      @map("external_supply_project_id")
+  materialTypeId          Int      @map("material_type_id")
+  targetQuantity          Decimal? @map("target_quantity") @db.Decimal(18, 3)
+  unitPrice               Decimal? @map("unit_price") @db.Decimal(18, 2)
+  notes                   String?  @db.Text
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  project      ExternalSupplyProject @relation(fields: [externalSupplyProjectId], references: [id], onDelete: Cascade)
+  materialType MaterialType          @relation(fields: [materialTypeId], references: [id], onDelete: Restrict)
+
+  @@unique([externalSupplyProjectId, materialTypeId])
+  @@index([materialTypeId])
+  @@map("external_supply_project_items")
+}
+
+/// Foto/scan surat (SPK, PO client, surat kontrak) milik kontrak supply.
+model ExternalSupplyProjectFile {
+  id                      Int      @id @default(autoincrement())
+  externalSupplyProjectId Int      @map("external_supply_project_id")
+  fileId                  Int      @unique @map("file_id")
+  createdAt               DateTime @default(now()) @map("created_at")
+
+  project ExternalSupplyProject @relation(fields: [externalSupplyProjectId], references: [id], onDelete: Restrict)
+  file    File                  @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@index([externalSupplyProjectId])
+  @@map("external_supply_project_files")
 }
 
 /// Satu tahapan pekerjaan dengan KONTRAK SENDIRI. contract_value dan
@@ -1380,6 +1421,7 @@ model MaterialType {
   poolItems      MaterialPoolItem[]
   requestItems   MaterialRequestItem[]
   stockMovements MaterialStockMovement[]
+  supplyItems    ExternalSupplyProjectItem[]
 
   @@map("material_types")
 }
@@ -1656,6 +1698,7 @@ model File {
   incomePaymentOf IncomePaymentFile?
   payrollProofOf  PayrollPaymentFile?
   manualExpenseOf FinanceManualExpenseFile?
+  supplyLetterOf  ExternalSupplyProjectFile?
 
   @@index([status, trashedAt])
   @@map("files")
@@ -1914,17 +1957,21 @@ enum WorkerType {
 /// Upah TIDAK di sini: milik kesepakatan per tahapan. NIK opsional, unik kalau
 /// diisi (partial unique index + CHECK 16 digit di migrasi).
 model ProjectWorker {
-  id          Int       @id @default(autoincrement())
-  workerCode  String    @unique @map("worker_code") @db.VarChar(20)
-  fullName    String    @map("full_name") @db.VarChar(150)
-  idNumber    String?   @map("id_number") @db.VarChar(16)
-  phone       String?   @db.VarChar(30)
-  defaultRole String?   @map("default_role") @db.VarChar(100)
-  joinedAt    DateTime? @map("joined_at") @db.Date
-  notes       String?   @db.Text
-  createdBy   Int       @map("created_by")
-  createdAt   DateTime  @default(now()) @map("created_at")
-  updatedAt   DateTime  @updatedAt @map("updated_at")
+  id            Int       @id @default(autoincrement())
+  workerCode    String    @unique @map("worker_code") @db.VarChar(20)
+  fullName      String    @map("full_name") @db.VarChar(150)
+  idNumber      String?   @map("id_number") @db.VarChar(16)
+  phone         String?   @db.VarChar(30)
+  defaultRole   String?   @map("default_role") @db.VarChar(100)
+  joinedAt      DateTime? @map("joined_at") @db.Date
+  // Rekening = acuan transfer upah di luar sistem (sama dengan karyawan)
+  bankName      String?   @map("bank_name") @db.VarChar(100)
+  accountNumber String?   @map("account_number") @db.VarChar(50)
+  accountName   String?   @map("account_name") @db.VarChar(150)
+  notes         String?   @db.Text
+  createdBy     Int       @map("created_by")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
 
   createdByUser  User                         @relation("WorkerCreatedBy", fields: [createdBy], references: [id])
   assignments    SubProjectWorkerAssignment[]
@@ -2937,4 +2984,47 @@ model FinanceManualExpenseFile {
 
   @@index([financeManualExpenseId])
   @@map("finance_manual_expense_files")
+}
+
+/// Pengajuan perubahan data project oleh Admin yang menunggu persetujuan Divisi
+/// Lapangan (Approval Center Lapangan). Isi request disimpan apa adanya setelah
+/// lolos validator route, lalu DIJALANKAN ULANG lewat handler route yang sama saat
+/// disetujui — aturan bisnis tetap hidup di satu tempat (service modul sumber).
+/// Kolom project/tahapan hanya untuk filter & tampilan (tanpa FK: pengajuan tetap
+/// terbaca walau datanya kelak berubah).
+model ProjectChangeRequest {
+  id                      Int       @id @default(autoincrement())
+  requestCode             String    @unique @map("request_code") @db.VarChar(30)
+  operation               String    @db.VarChar(60)
+  actionType              String    @map("action_type") @db.VarChar(10)
+  status                  String    @default("pending") @db.VarChar(20)
+  projectKind             String?   @map("project_kind") @db.VarChar(20)
+  constructionProjectId   Int?      @map("construction_project_id")
+  externalRentalProjectId Int?      @map("external_rental_project_id")
+  externalSupplyProjectId Int?      @map("external_supply_project_id")
+  subProjectId            Int?      @map("sub_project_id")
+  title                   String    @db.VarChar(255)
+  contextLabel            String?   @map("context_label") @db.VarChar(255)
+  requestParams           Json      @map("request_params")
+  requestBody             Json      @map("request_body")
+  beforeData              Json?     @map("before_data")
+  resultData              Json?     @map("result_data")
+  requestNotes            String?   @map("request_notes") @db.Text
+  requestedBy             Int       @map("requested_by")
+  requestedAt             DateTime  @default(now()) @map("requested_at")
+  decidedBy               Int?      @map("decided_by")
+  decidedAt               DateTime? @map("decided_at")
+  decisionNotes           String?   @map("decision_notes") @db.Text
+  lastError               String?   @map("last_error") @db.Text
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
+
+  requestedByUser User  @relation("ProjectChangeRequestedBy", fields: [requestedBy], references: [id])
+  decidedByUser   User? @relation("ProjectChangeDecidedBy", fields: [decidedBy], references: [id])
+
+  @@index([status, requestedAt])
+  @@index([requestedBy])
+  @@index([constructionProjectId])
+  @@index([subProjectId])
+  @@map("project_change_requests")
 }
