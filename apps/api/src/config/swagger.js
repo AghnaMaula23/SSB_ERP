@@ -842,14 +842,13 @@ const swaggerSpec = {
     '/projects/equipment-pools/{id}/items': {
       post: {
         tags: ['Equipment Pool & Material Pool'], summary: 'Tambah item ke pool',
-        description: 'Permission: equipment-pool:update (Divisi Alat). Jalur MANUAL, di luar Request Alat (item hasil approval Request Alat dibuat sistem, dengan `equipmentRequestItemId` terisi). Status awal `available`, MELEWATI `pending` dari enum ERD. `equipmentItemId` opsional: boleh "TBD" (unit ditentukan belakangan lewat bind-unit). Unit yang dikirim wajib aktif, tidak maintenance/retired, dan tidak sedang terikat pool item lain.',
+        description: 'Permission: equipment-pool:update (Divisi Alat). Jalur MANUAL, di luar Request Alat (item hasil approval Request Alat dibuat sistem, dengan `equipmentRequestItemId` terisi). Status awal `available`. Satu pool item = satu unit: `requestedQuantity`/`approvedQuantity` ditolak 400 (kolomnya di-DROP Des 2026). `equipmentItemId` opsional: boleh "TBD" (unit ditentukan belakangan lewat bind-unit). Unit yang dikirim wajib aktif, tidak maintenance/retired, dan tidak sedang terikat pool item lain.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
         requestBody: { required: true, content: { 'application/json': { schema: {
           type: 'object', required: ['equipmentTypeId'],
           properties: {
             equipmentTypeId: { type: 'integer' },
-            equipmentItemId: { type: 'integer', description: 'Opsional — kosongkan untuk unit TBD' },
-            requestedQuantity: { type: 'integer', default: 1 }
+            equipmentItemId: { type: 'integer', description: 'Opsional — kosongkan untuk unit TBD' }
           }
         }}}},
         responses: { 201: { description: 'Created' }, 409: { description: 'Unit tidak aktif / maintenance / retired / sudah terikat pool item lain' } }
@@ -872,7 +871,7 @@ const swaggerSpec = {
     '/projects/equipment-pools/{id}/items/{itemId}/operator': {
       put: {
         tags: ['Equipment Pool & Material Pool'], summary: 'Set operator unit rental',
-        description: 'Permission: equipment-pool:update (Divisi Alat). Satu nama operator per unit per kontrak rental — dasar timesheet & tagihan. `operatorName` WAJIB dikirim: teks (di-trim, maks 150) atau `null`/string kosong untuk menghapus. Hanya pool milik external rental project (400 untuk pool konstruksi). Terkunci (409) kalau kontrak rental `completed`/`cancelled` atau pool item `rejected`/`cancelled`. Sejak 17 Okt 2026 — menggantikan operator yang dititipkan FE di notes Request Alat. Nilainya tampil sebagai `operatorName` di setiap pool item.',
+        description: 'Permission: equipment-pool:update (Divisi Alat). Satu nama operator per unit per kontrak rental — dasar timesheet & tagihan. `operatorName` WAJIB dikirim: teks (di-trim, maks 150) atau `null`/string kosong untuk menghapus. Hanya pool milik external rental project (400 untuk pool konstruksi). Terkunci (409) kalau kontrak rental `completed`/`cancelled` atau pool item `cancelled`. Sejak 17 Okt 2026 — menggantikan operator yang dititipkan FE di notes Request Alat. Nilainya tampil sebagai `operatorName` di setiap pool item.',
         parameters: [
           { in: 'path', name: 'id', required: true, schema: { type: 'integer' } },
           { in: 'path', name: 'itemId', required: true, schema: { type: 'integer' } }
@@ -884,7 +883,7 @@ const swaggerSpec = {
           200: { description: 'Pool item dengan `operatorName` terbaru' },
           400: { description: 'operatorName tidak dikirim / lebih dari 150 karakter / pool milik construction project' },
           404: { description: 'Pool atau pool item tidak ditemukan' },
-          409: { description: 'Kontrak rental ditutup / pool item rejected atau cancelled' }
+          409: { description: 'Kontrak rental ditutup / pool item cancelled' }
         }
       }
     },
@@ -1351,8 +1350,7 @@ const swaggerSpec = {
             maintenanceType: { type: 'string', enum: ['routine','repair','replacement','inspection','adjustment'] },
             maintenanceDate: { type: 'string', format: 'date', example: '2026-09-13' },
             workhourAtMaintenance: { type: 'number', description: 'Default ke total jam alat saat ini kalau dikosongkan' },
-            actionDescription: { type: 'string', example: 'Ganti oli mesin + filter oli' },
-            performedBy: { type: 'string', example: 'Bengkel Jaya Motor' }
+            actionDescription: { type: 'string', example: 'Ganti oli mesin + filter oli' }
           }
         }}}},
         responses: {
@@ -1459,7 +1457,6 @@ const swaggerSpec = {
           properties: {
             maintenanceType: { type: 'string', enum: ['routine','repair','replacement','inspection','adjustment'], description: 'Umumnya `repair`. `inspection` untuk kasus "diperiksa, ternyata tidak ada kerusakan".' },
             actionDescription: { type: 'string', example: 'Ganti seal silinder boom dan isi ulang oli hidrolik' },
-            performedBy: { type: 'string', example: 'Bengkel Jaya Motor', description: 'Nama mekanik atau bengkel, melengkapi mechanicTeam' },
             maintenanceDate: { type: 'string', format: 'date', description: 'Default hari ini' },
             maintenanceSettingId: { type: 'integer', nullable: true, description: 'Isi kalau perbaikan sekalian mereset jadwal servis, mis. olinya ikut diganti' }
           }

@@ -266,7 +266,6 @@ router.put(`${LOGS}/:id/validate`, authorize('progress:validate'),
 
 const OWNER_TYPES = ['construction_project', 'external_rental_project'];
 const POOL_STATUSES = ['draft', 'active', 'closed', 'cancelled'];
-const POOL_ITEM_STATUSES = ['pending', 'available', 'assigned', 'completed', 'rejected', 'cancelled'];
 const ALLOCATION_STATUSES = ['assigned', 'completed', 'returned', 'cancelled'];
 
 const poolIdParam = param('id').isInt({ min: 1 }).withMessage('id tidak valid').toInt();
@@ -298,8 +297,10 @@ router.post('/equipment-pools/:id/items', authorize('equipment-pool:update'),
   validate([poolIdParam,
     body('equipmentTypeId').isInt({ min: 1 }).withMessage('equipmentTypeId wajib diisi').toInt(),
     body('equipmentItemId').optional({ nullable: true }).isInt({ min: 1 }).withMessage('equipmentItemId harus angka').toInt(),
-    body('requestedQuantity').optional().isInt({ min: 1 }).withMessage('requestedQuantity minimal 1').toInt(),
-    ...rejectSystemManaged('approvedQuantity', 'status')]),
+    // Satu pool item = satu unit; kolom kuantitas pool item di-DROP Des 2026.
+    body(['requestedQuantity', 'approvedQuantity']).not().exists()
+      .withMessage('Pool item tidak punya kuantitas: satu pool item = satu unit alat'),
+    ...rejectSystemManaged('status')]),
   controller.addPoolItem);
 
 router.put('/equipment-pools/:id/items/:itemId/bind-unit', authorize('equipment-pool:update'),

@@ -380,8 +380,8 @@ router.post('/maintenance-records',
     body('workhourAtMaintenance').optional({ nullable: true })
       .isFloat({ min: 0 }).withMessage('workhourAtMaintenance tidak boleh negatif').toFloat(),
     body('actionDescription').trim().notEmpty().withMessage('Deskripsi tindakan wajib diisi'),
-    body('performedBy').optional({ nullable: true }).trim()
-      .isLength({ max: 150 }).withMessage('Nama pelaksana maksimal 150 karakter'),
+    // Pelaksana (teks bebas) dibuang Des 2026: tak pernah diisi/dibaca aplikasi.
+    body('performedBy').not().exists().withMessage('performedBy tidak dipakai lagi'),
     body('maintenanceCode').not().exists().withMessage('Nomor maintenance dibuat otomatis oleh sistem'),
   ]),
   maintenance.createRecord);
@@ -478,8 +478,8 @@ router.put('/damage-logs/:id/resolve',
     body('maintenanceType').notEmpty().withMessage('Jenis tindakan wajib dipilih')
       .isIn(MAINTENANCE_TYPES).withMessage(`maintenanceType harus salah satu dari: ${MAINTENANCE_TYPES.join(', ')}`),
     body('actionDescription').trim().notEmpty().withMessage('Deskripsi tindakan wajib diisi'),
-    body('performedBy').optional({ nullable: true }).trim()
-      .isLength({ max: 150 }).withMessage('Nama pelaksana maksimal 150 karakter'),
+    // Pelaksana (teks bebas) dibuang Des 2026: tak pernah diisi/dibaca aplikasi.
+    body('performedBy').not().exists().withMessage('performedBy tidak dipakai lagi'),
     body('maintenanceDate').optional().isISO8601().withMessage('maintenanceDate harus format tanggal YYYY-MM-DD'),
     // Menyelesaikan kerusakan TIDAK boleh mereset jadwal servis: reset perawatan
     // rutin adalah aksi manual terpisah, dan aspek perawatan tidak bisa menumpang

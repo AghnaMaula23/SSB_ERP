@@ -398,8 +398,7 @@ model EquipmentMaintenanceSetting {
   maintenanceAspectId    Int                      @map("maintenance_aspect_id")
   // Ambang TIDAK disimpan per unit (16 Okt 2026): dibaca dari ambang jenis alat
   // lewat type_threshold_id. NULL = aspek ini tidak (lagi) berlaku untuk jenisnya,
-  // dan setting wajib nonaktif (CHECK). Kolom lama threshold_value masih ada di
-  // database (nullable, tidak dipakai) — DROP ditunda karena DB dev dipakai bersama.
+  // dan setting wajib nonaktif (CHECK). Kolom lama threshold_value di-DROP Des 2026.
   typeThresholdId        Int?                     @map("type_threshold_id")
   // Jam terpakai sejak servis terakhir. Ditambah otomatis oleh workhour log.
   currentValueSinceReset Decimal                  @default(0) @map("current_value_since_reset") @db.Decimal(12, 2)
@@ -467,7 +466,6 @@ model MaintenanceRecord {
   maintenanceDate       DateTime                @map("maintenance_date") @db.Date
   workhourAtMaintenance Decimal?                @map("workhour_at_maintenance") @db.Decimal(12, 2)
   actionDescription     String                  @map("action_description") @db.Text
-  performedBy           String?                 @map("performed_by") @db.VarChar(150)
   status                MaintenanceRecordStatus @default(completed)
   createdBy             Int?                    @map("created_by")
   createdAt             DateTime                @default(now()) @map("created_at")
@@ -925,12 +923,12 @@ enum EquipmentPoolOwnerType {
 /// approval Request Alat (atau langsung dari Divisi Alat), selalu `available`.
 /// Unit yang ditolak tercatat di equipment_request_items, bukan di sini.
 /// Dijadwalkan dibuang di tahap contract — lihat keputusan-desain-request-alat.md.
+// `pending`/`rejected` dibuang Des 2026: pool item lahir langsung `available`
+// saat Request Alat disetujui atau dimasukkan Divisi Alat.
 enum EquipmentPoolItemStatus {
-  pending
   available
   assigned
   completed
-  rejected
   cancelled
 
   @@map("equipment_pool_item_status")
@@ -1193,18 +1191,15 @@ model EquipmentPool {
 /// `equipment_request_item_id` terisi kalau pool item lahir dari approval Request
 /// Alat; null kalau dimasukkan langsung oleh Divisi Alat.
 ///
-/// `requested_quantity`/`approved_quantity` di sini SISA ERD — keputusan
-/// kuantitas hidup di equipment_request_items. Dijadwalkan di-drop di tahap
-/// contract (menunggu konfirmasi tim), lihat keputusan-desain-request-alat.md.
+/// Tanpa kolom kuantitas: keputusan kuantitas hidup di equipment_request_items
+/// (`requested_quantity`/`approved_quantity` sisa ERD di-DROP Des 2026).
 model EquipmentPoolItem {
   id                     Int                     @id @default(autoincrement())
   equipmentPoolId        Int                     @map("equipment_pool_id")
   equipmentRequestItemId Int?                    @map("equipment_request_item_id")
   equipmentTypeId        Int                     @map("equipment_type_id")
   equipmentItemId        Int?                    @map("equipment_item_id")
-  requestedQuantity      Int                     @default(1) @map("requested_quantity")
-  approvedQuantity       Int                     @default(0) @map("approved_quantity")
-  status                 EquipmentPoolItemStatus @default(pending)
+  status                 EquipmentPoolItemStatus @default(available)
   // Operator yang ikut bersama unit rental. Satu nama per unit per kontrak,
   // diisi Divisi Alat. Hanya untuk pool rental — dijaga service.
   operatorName           String?                 @map("operator_name") @db.VarChar(150)

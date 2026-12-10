@@ -204,7 +204,6 @@ async function seedDivisiAlatDemo(adminUserId) {
   await damageSvc.resolve(wl2Damage.id, {
     maintenanceType: 'repair',
     actionDescription: 'Ganti selang hidrolik utama dan isi ulang oli hidrolik',
-    performedBy: 'Bengkel Mitra Jaya',
     maintenanceDate: daysAgo(8),
     maintenanceSettingId: wl2HidrolikSetting?.id,
   }, actor.id);
