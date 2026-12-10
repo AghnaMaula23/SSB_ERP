@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Breadcrumb, EmptyPanel, LoadingPanel, MetricCard, MockBanner, PageHeader, StatusBadge } from '../../project/components/ProjectUi.jsx';
 import { formatDate } from '../../project/utils/projectFormat.js';
-import { divisionPrefix } from '../../utils/divisionRoute.js';
+import { divisionLabel, divisionPrefix } from '../../utils/divisionRoute.js';
 import { SUPPLY_STATUS } from '../utils/supplyFormat.js';
 
 /**
@@ -24,7 +24,7 @@ export default function SupplyProjectPickerPage({ projects, loading, error, canC
 
   return (
     <>
-      <Breadcrumb items={[{ label: 'Divisi Admin' }, { label: 'Supply' }]} />
+      <Breadcrumb items={[{ label: divisionLabel() }, { label: 'Supply' }]} />
       <PageHeader
         title="Kontrak Supplier"
         subtitle="SSB sebagai supplier material ke client eksternal. Pilih kontrak untuk melihat rekap ritase pengirimannya."

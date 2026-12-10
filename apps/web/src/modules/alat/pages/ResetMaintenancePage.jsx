@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import AlatHeader from '../components/AlatHeader.jsx';
 import AlatSidebar from '../components/AlatSidebar.jsx';
-import { getItemById } from '../services/alatService.js';
+import { equipmentStatusLabel, getItemById } from '../services/alatService.js';
 import { createMaintenanceRecord, getItemMaintenanceSettings, getMaintenanceRecords } from '../services/maintenanceService.js';
 import { getPurchaseOrders, maintenanceAspectsForUnit, maintenanceSettingIdsForUnit } from '../services/purchaseOrderService.js';
 import { recordActivity } from '../../../services/activityLogService.js';
@@ -169,7 +169,7 @@ export default function ResetMaintenancePage({ unitId, onBack, onBackToModules, 
             <form onSubmit={handleSubmit} className="space-y-6">
               <div className="card-panel flex flex-wrap items-center justify-between gap-4 bg-gradient-to-r from-slate-900 to-slate-800 p-6 text-white">
                 <div className="space-y-1"><div className="flex items-center gap-3"><span className="text-xl">⚙️</span><h2 className="text-lg font-bold">{unit?.itemCode || unit?.assetCode || `Unit ${unitId}`}</h2><span className="rounded-full bg-slate-700/80 px-2.5 py-0.5 text-xs font-mono text-slate-200">{unit?.jenis || unit?.equipmentType?.typeName || 'Equipment'}</span></div><p className="text-xs text-slate-400">Brand: <strong className="text-slate-200">{unit?.merk || unit?.brand || '-'}</strong> | Model: <strong className="text-slate-200">{unit?.typeModel || unit?.model || '-'}</strong></p></div>
-                <div className="flex items-center gap-6"><div className="text-right"><p className="text-xs text-slate-400">Total Workhour</p><p className="text-lg font-bold font-mono text-brand-400">{Number(unit?.totalWorkhour || 0).toLocaleString('id-ID')} hrs</p></div><div className="text-right"><p className="text-xs text-slate-400">Status</p><span className="mt-0.5 inline-block rounded-full border border-brand-500/30 bg-brand-500/20 px-3 py-0.5 text-xs font-semibold text-brand-300">{unit?.currentStatus || unit?.status || 'operational'}</span></div></div>
+                <div className="flex items-center gap-6"><div className="text-right"><p className="text-xs text-slate-400">Total Workhour</p><p className="text-lg font-bold font-mono text-brand-400">{Number(unit?.totalWorkhour || 0).toLocaleString('id-ID')} hrs</p></div><div className="text-right"><p className="text-xs text-slate-400">Status</p><span className="mt-0.5 inline-block rounded-full border border-brand-500/30 bg-brand-500/20 px-3 py-0.5 text-xs font-semibold text-brand-300">{equipmentStatusLabel(unit?.currentStatus || unit?.status)}</span></div></div>
               </div>
 
               <div className="card-panel space-y-4 p-6">

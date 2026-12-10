@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Breadcrumb, EmptyPanel, LoadingPanel, MetricCard, MockBanner, PageHeader, StatusBadge } from '../../project/components/ProjectUi.jsx';
 import { formatDate } from '../../project/utils/projectFormat.js';
-import { divisionPrefix } from '../../utils/divisionRoute.js';
+import { divisionLabel, divisionPrefix } from '../../utils/divisionRoute.js';
 import { BILLING_METHODS, RENTAL_STATUS } from '../utils/rentalFormat.js';
 
 /** Halaman awal Rental: pilih kontrak sewa, pengganti panel "Kontrak Rental". */
@@ -20,7 +20,7 @@ export default function RentalPickerPage({ projects, loading, error, canCreate }
 
   return (
     <>
-      <Breadcrumb items={[{ label: 'Divisi Admin' }, { label: 'Rental' }]} />
+      <Breadcrumb items={[{ label: divisionLabel() }, { label: 'Rental' }]} />
       <PageHeader
         title="Kontrak Rental"
         subtitle="SSB sebagai agen penyewaan alat berat ke penyewa eksternal. Pilih kontrak untuk melihat unit dan timesheet pemakaiannya."

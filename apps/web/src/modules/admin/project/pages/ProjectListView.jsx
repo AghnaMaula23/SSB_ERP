@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Breadcrumb, EmptyPanel, LoadingPanel, MetricCard, StatusBadge } from '../components/ProjectUi.jsx';
-import { divisionPrefix } from '../../utils/divisionRoute.js';
+import { divisionLabel, divisionPrefix } from '../../utils/divisionRoute.js';
 import { PROJECT_STATUS, formatDate, projectSchedule } from '../utils/projectFormat.js';
 
 const STATUS_FILTERS = ['', 'planned', 'active', 'completed', 'cancelled'];
@@ -17,7 +17,7 @@ export default function ProjectListView({ projects, loading, error, canCreate, o
 
   return (
     <>
-      <Breadcrumb items={[{ label: isField ? 'Divisi Lapangan' : 'Divisi Admin' }, { label: 'Project' }]} />
+      <Breadcrumb items={[{ label: divisionLabel() }, { label: 'Project' }]} />
       <div className="mb-6 mt-2 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Project Konstruksi</h1>
