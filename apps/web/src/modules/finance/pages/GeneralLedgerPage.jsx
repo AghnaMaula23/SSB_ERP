@@ -74,8 +74,16 @@ function JournalTab({ accounts, onNotice }) {
   const { data: result, error, reload } = useRecord(() => listJournals(params), JSON.stringify(params));
   const set = (field) => (event) => { setFilter((current) => ({ ...current, [field]: event.target.value })); setPage(1); };
 
+  const summary = result?.summary;
+  const pageAmount = (result?.data || []).reduce((sum, journal) => sum + journal.totalAmount, 0);
   return (
     <>
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Ringkasan jurnal">
+        <MetricCard label="Jumlah Jurnal" value={summary ? summary.journalCount : '-'} hint={`${formatDate(filter.startDate)} – ${formatDate(filter.endDate)}`} loading={!result && !error} />
+        <MetricCard label="Total Nilai Jurnal" value={summary ? <span className="text-lg sm:text-xl">{formatCurrency(summary.totalAmount)}</span> : '-'} hint="Σ debit semua jurnal pada filter" accent loading={!result && !error} />
+        <MetricCard label="Jurnal Aktif" value={summary ? summary.activeCount : '-'} hint="Belum dibatalkan" tone="teal" loading={!result && !error} />
+        <MetricCard label="Pasangan Pembalikan" value={summary ? `${summary.reversedCount} / ${summary.reversalCount}` : '-'} hint="Jurnal dibalik / jurnal balik" tone={summary?.reversalCount ? 'amber' : 'slate'} loading={!result && !error} />
+      </div>
       <section className="card-panel mb-5 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5" aria-label="Filter jurnal">
         <label className={label}>Dari<input type="date" value={filter.startDate} max={filter.endDate} onChange={set('startDate')} className="input-control mt-1 text-sm" /></label>
         <label className={label}>Sampai<input type="date" value={filter.endDate} min={filter.startDate} onChange={set('endDate')} className="input-control mt-1 text-sm" /></label>
@@ -111,6 +119,20 @@ function JournalTab({ accounts, onNotice }) {
                 );
               })}
             </tbody>
+            {result?.data.length > 0 && (
+              <tfoot>
+                <tr className="border-t-2 border-slate-300 bg-slate-50 font-bold">
+                  <td colSpan={4} className="text-xs uppercase tracking-wider">Total halaman ini ({result.data.length} jurnal)</td>
+                  <td className="text-right font-mono text-xs">{formatCurrency(pageAmount)}</td>
+                </tr>
+                {summary && result.totalPages > 1 && (
+                  <tr className="bg-slate-100 font-bold">
+                    <td colSpan={4} className="text-xs uppercase tracking-wider">Total semua jurnal pada filter ({summary.journalCount})</td>
+                    <td className="text-right font-mono text-xs">{formatCurrency(summary.totalAmount)}</td>
+                  </tr>
+                )}
+              </tfoot>
+            )}
           </table>
         </div>
         {result?.total > 0 && <Pager page={page} totalPages={result.totalPages || 1} total={result.total} shown={result.data.length} onChange={setPage} label="jurnal" />}
@@ -172,6 +194,14 @@ function LedgerTab({ accounts }) {
                     </tr>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-slate-300 bg-slate-50 font-bold">
+                    <td colSpan={3} className="text-xs uppercase tracking-wider">Total mutasi · saldo akhir</td>
+                    <td className="text-right font-mono text-xs">{formatCurrency(ledger.totalDebit)}</td>
+                    <td className="text-right font-mono text-xs">{formatCurrency(ledger.totalCredit)}</td>
+                    <td className="text-right font-mono text-xs">{formatCurrency(ledger.closingBalance)}</td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </div>
@@ -181,9 +211,16 @@ function LedgerTab({ accounts }) {
   );
 }
 
+/** Saldo per jenis akun (bertanda sisi normal) untuk ringkasan neraca saldo. */
+const balanceByType = (rows) => Object.keys(ACCOUNT_TYPES).reduce((totals, type) => ({
+  ...totals, [type]: rows.filter((row) => row.account.accountType === type).reduce((sum, row) => sum + row.balance, 0),
+}), {});
+
 function TrialBalanceTab() {
   const [date, setDate] = useState(todayIso());
   const { data, error } = useRecord(() => getTrialBalance(date), date);
+  const byType = data ? balanceByType(data.accounts) : null;
+  const difference = data ? Math.round((data.totals.debit - data.totals.credit) * 100) / 100 : 0;
   const exportCsv = () => downloadCsv(`neraca-saldo-${date}.csv`, data.accounts, [
     { label: 'Kode', value: (row) => row.account.accountCode },
     { label: 'Akun', value: (row) => row.account.accountName },
@@ -199,6 +236,27 @@ function TrialBalanceTab() {
         {data && <span className={`ml-auto inline-flex rounded-full border px-3 py-1 text-xs font-bold ${data.totals.isBalanced ? 'border-leaf-200 bg-leaf-50 text-leaf-700' : 'border-red-200 bg-red-50 text-red-700'}`}>● {data.totals.isBalanced ? 'SEIMBANG' : 'TIDAK SEIMBANG'}</span>}
       </section>
       {error && <Notice tone="error">{error}</Notice>}
+      <div className="mb-3 grid gap-3 sm:grid-cols-3" aria-label="Ringkasan neraca saldo">
+        <MetricCard label="Total Debit" value={data ? <span className="text-lg sm:text-xl">{formatCurrency(data.totals.debit)}</span> : '-'} hint={`s.d. ${formatDate(date)}`} loading={!data && !error} />
+        <MetricCard label="Total Kredit" value={data ? <span className="text-lg sm:text-xl">{formatCurrency(data.totals.credit)}</span> : '-'} hint={`s.d. ${formatDate(date)}`} loading={!data && !error} />
+        <MetricCard label="Selisih" value={data ? <span className="text-lg sm:text-xl">{formatCurrency(difference)}</span> : '-'} hint={data?.totals.isBalanced ? 'Debit = kredit' : 'Periksa jurnal yang tidak seimbang'} tone={data && !data.totals.isBalanced ? 'red' : 'teal'} accent loading={!data && !error} />
+      </div>
+      {byType && (
+        <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" aria-label="Saldo per jenis akun">
+          {Object.entries(ACCOUNT_TYPES).map(([type, meta]) => (
+            <article key={type} className="card-panel p-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{meta.label}</p>
+              <p className="mt-1 font-mono text-sm font-bold text-slate-900">{formatCurrency(byType[type])}</p>
+              <p className="text-[10px] text-slate-400">saldo normal {meta.normal}</p>
+            </article>
+          ))}
+          <article className={`card-panel p-3 ${byType.revenue - byType.expense < 0 ? 'border-red-200 bg-red-50/40' : 'border-leaf-200 bg-leaf-50/40'}`}>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Laba / Rugi Berjalan</p>
+            <p className={`mt-1 font-mono text-sm font-bold ${byType.revenue - byType.expense < 0 ? 'text-red-700' : 'text-leaf-700'}`}>{formatCurrency(byType.revenue - byType.expense)}</p>
+            <p className="text-[10px] text-slate-400">pendapatan − beban</p>
+          </article>
+        </div>
+      )}
       <div className="table-container">
         <div className="table-scroll-mobile overflow-x-auto">
           <table className="table-modern">
@@ -240,7 +298,7 @@ export default function GeneralLedgerPage() {
   return (
     <>
       <Breadcrumb items={[{ label: 'Divisi Finance' }, { label: 'General Ledger' }]} />
-      <PageHeader title="General Ledger" subtitle="Jurnal tercatat otomatis dari dokumen sumbernya (tagihan, pembayaran, kas lapangan, upah, gaji, pengeluaran manual). Koreksi = batalkan dokumen sumbernya." />
+      <PageHeader title="General Ledger" subtitle="Jurnal tercatat otomatis dari dokumen sumbernya (tagihan, pembayaran, kas lapangan, upah, gaji, pengeluaran manual). Koreksi = batalkan dokumen sumbernya; jurnal baliknya bertanggal sama dengan jurnal asli (kecuali bulannya sudah ditutup) sehingga Jurnal Umum & Neraca Saldo selalu sinkron." />
       <Notice tone="success" onDismiss={() => setNotice('')}>{notice}</Notice>
       <nav className="mb-5 flex gap-6 border-b border-slate-200" aria-label="Laporan GL">
         {TABS.map(([key, text]) => (

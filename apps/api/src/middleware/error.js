@@ -57,4 +57,4 @@ const errorHandler = (err, req, res, next) => {
   });
 };
 
-module.exports = { notFound, errorHandler };
+module.exports = { notFound, errorHandler, mapPrismaError };

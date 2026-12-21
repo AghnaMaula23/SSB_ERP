@@ -11,7 +11,8 @@
     "db:generate": "npx prisma generate",
     "files:cleanup": "node src/database/files-cleanup.js",
     "gl:backfill": "node src/database/gl-backfill.js",
-    "gl:opening-balance": "node src/database/gl-opening-balance.js"
+    "gl:opening-balance": "node src/database/gl-opening-balance.js",
+    "gl:redate-reversals": "node src/database/gl-redate-reversals.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1152.0",

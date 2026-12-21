@@ -21,7 +21,7 @@ import WorkerFormPage from './WorkerFormPage.jsx';
 import LaborLogPage from './LaborLogPage.jsx';
 import LaborLogFormPage from './LaborLogFormPage.jsx';
 import { getProject, listProjects, listSubProjects } from '../services/projectService.js';
-import { hasPermission } from '../../../../services/permissions.js';
+import { canChange, hasPermission } from '../../../../services/permissions.js';
 import { parseProjectRoute } from '../utils/projectRoute.js';
 import { formatDate, formatNumber, subProjectTypeLabel } from '../utils/projectFormat.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
@@ -61,14 +61,15 @@ export default function ProjectWorkspacePage({ route, onNavigate, onBackToModule
     createSubProject: hasPermission('sub-project:create'),
     updateSubProject: hasPermission('sub-project:update'),
     validateProgress: hasPermission('progress:validate'),
-    createProgress: hasPermission('progress:create'),
+    // canChange: Admin ikut menulis data lapangan, tapi lewat persetujuan Lapangan
+    createProgress: canChange('progress:create'),
     createPool: hasPermission('equipment-pool:create'),
     updatePool: hasPermission('equipment-pool:update'),
     createAllocation: hasPermission('allocation:create'),
     updateAllocation: hasPermission('allocation:update'),
     receiveAllocation: hasPermission('allocation:receive'),
-    createWorkhour: hasPermission('workhour:create'),
-    createStockMovement: hasPermission('material-stock:create'),
+    createWorkhour: canChange('workhour:create'),
+    createStockMovement: canChange('material-stock:create'),
   };
 
   // Pesan sukses yang dibawa ke halaman tujuan setelah form disimpan.
@@ -345,7 +346,7 @@ export default function ProjectWorkspacePage({ route, onNavigate, onBackToModule
         return <WorkerFormPage key={route} project={project} stage={stage} workerId={selection.recordId} onCancel={backTo('pekerja')} onSaved={(saved) => goWithNotice(`${stageBase}/pekerja`, `Penugasan ${saved.worker?.fullName || 'pekerja'} tersimpan.`)} />;
       case 'labor-new':
       case 'labor-edit':
-        if (!hasPermission('labor-log:create')) return <NoAccess backHref={`#/${stageBase}/log`} backLabel="← Kembali">Log harian ditulis Divisi Lapangan (labor-log:create). Admin memeriksanya di klaim upah.</NoAccess>;
+        if (!canChange('labor-log:create')) return <NoAccess backHref={`#/${stageBase}/log`} backLabel="← Kembali">Log harian ditulis Divisi Lapangan (labor-log:create). Admin memeriksanya di klaim upah.</NoAccess>;
         return <LaborLogFormPage key={route} project={project} stage={stage} logId={selection.recordId} onCancel={backTo('log')} onSaved={(text) => goWithNotice(`${stageBase}/log`, text)} />;
       default:
         break;

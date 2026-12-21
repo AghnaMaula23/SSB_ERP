@@ -1,6 +1,7 @@
 import { apiRequest } from '../../../../services/api.js';
 import { getPool } from '../../project/services/projectService.js';
-import { buildUnitNotes } from '../utils/rentalFormat.js';
+import { PACKETS, buildUnitNotes } from '../utils/rentalFormat.js';
+import { filledLines } from '../utils/unitForm.js';
 
 const RENTAL_API = '/api/projects/external-rental';
 
@@ -56,28 +57,37 @@ export async function changeRentalProjectStatus(id, status) {
 // UNIT — Request Alat external_rental + pool item hasil approval
 // ============================================================
 
+/** Ringkasan satu baris unit untuk catatan header request (dibaca Divisi Alat). */
+const lineSummary = (line) => [
+  `${line.typeName || 'Unit'} ×${Number(line.quantity || 1)}`,
+  PACKETS[line.packet]?.label,
+  line.operator?.trim() && `operator ${line.operator.trim()}`,
+].filter(Boolean).join(' — ');
+
 /**
- * "Unit Baru" = Request Alat external_rental. Admin pembuatnya, jadi request
- * langsung masuk antrean Divisi Alat (equipment_review). Operator, paket, dan
- * preferensi merek/model belum punya kolom di backend — dititipkan sebagai
- * teks terstruktur di requestNotes/itemNotes (lihat buildUnitNotes).
+ * "Unit Baru" = SATU Request Alat external_rental berisi banyak baris unit
+ * (seperti item PO). Admin pembuatnya, jadi request langsung masuk antrean
+ * Divisi Alat (equipment_review). Operator, paket, dan catatan belum punya
+ * kolom di backend — dititipkan sebagai teks terstruktur di itemNotes per baris
+ * (lihat buildUnitNotes); requestNotes berisi ringkasan semua baris.
+ * `request` = { neededDate, locationDetail, lines } (utils/unitForm.js).
  */
-export async function createRentalUnitRequest(projectId, form) {
-  const notes = buildUnitNotes(form);
+export async function createRentalUnitRequest(projectId, request) {
+  const lines = filledLines(request);
   return apiRequest('/api/request-alat', {
     method: 'POST',
     body: JSON.stringify({
       requestType: 'external_rental',
       externalRentalProjectId: Number(projectId),
-      neededDate: nullIfBlank(form.neededDate),
-      locationDetail: nullIfBlank(form.locationDetail),
-      requestNotes: notes,
-      items: [{
-        equipmentTypeId: Number(form.equipmentTypeId),
-        requestedQuantity: Number(form.quantity || 1),
-        estimatedWorkhours: form.estimatedWorkhours === '' ? null : Number(form.estimatedWorkhours),
-        itemNotes: notes,
-      }],
+      neededDate: nullIfBlank(request.neededDate),
+      locationDetail: nullIfBlank(request.locationDetail),
+      requestNotes: lines.length === 1 ? buildUnitNotes(lines[0]) : lines.map((line) => `• ${lineSummary(line)}`).join('\n'),
+      items: lines.map((line) => ({
+        equipmentTypeId: Number(line.equipmentTypeId),
+        requestedQuantity: Number(line.quantity || 1),
+        estimatedWorkhours: line.estimatedWorkhours === '' ? null : Number(line.estimatedWorkhours),
+        itemNotes: buildUnitNotes(line),
+      })),
     }),
   });
 }

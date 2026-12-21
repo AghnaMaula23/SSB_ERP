@@ -6,7 +6,8 @@ import { hasPermission } from '../../../services/permissions.js';
 import { CancelAction, DecisionTrail, FileLinks, InfoGrid } from '../components/FieldUi.jsx';
 import { useRecord } from '../hooks/useFieldData.js';
 import { cancelPaymentProof, cancelWageClaim, getPaymentProof, getWageClaim, listPaymentProofs } from '../services/fieldService.js';
-import { CANCELLABLE_REQUEST, PROOF_STATUS, REQUEST_STATUS, currentUserId, stageLabel } from '../utils/fieldFormat.js';
+import { CANCELLABLE_REQUEST, PROOF_STATUS, REQUEST_STATUS, bankAccountLabel, currentUserId, perWorkerCsvColumns, stageLabel } from '../utils/fieldFormat.js';
+import { downloadCsv } from '../../../utils/csv.js';
 
 /** Bukti bayar satu klaim, termasuk yang ditolak beserta alasannya. */
 function ProofCard({ proof, canCancel, onCancel }) {
@@ -73,10 +74,16 @@ export default function WageClaimDetailPage({ recordId, initialNotice }) {
             claim.notes && ['Catatan', claim.notes],
           ]} />
           <section className="table-container" aria-label="Rekap per pekerja">
-            <div className="border-b border-slate-200 bg-slate-50 px-4 py-3"><h2 className="text-sm font-bold text-slate-900">Rekap per Pekerja</h2></div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
+              <h2 className="text-sm font-bold text-slate-900">Rekap per Pekerja</h2>
+              <button type="button" onClick={() => downloadCsv(`transfer-upah-${claim.claimCode}.csv`, claim.perWorker, perWorkerCsvColumns)} disabled={!claim.perWorker.length} className="btn btn-secondary text-[11px]">⬇ Daftar Transfer (CSV)</button>
+            </div>
             <ResponsiveTable
               columns={[
                 { key: 'name', label: 'Pekerja', primary: true, render: (row) => <span className="font-semibold text-slate-900">{row.workerName}</span> },
+                { key: 'bank', label: 'Rekening', render: (row) => (bankAccountLabel(row)
+                  ? <span className="text-xs"><span className="font-mono">{bankAccountLabel(row)}</span>{row.accountName && row.accountName !== row.workerName && <span className="block text-[11px] text-slate-500">a.n. {row.accountName}</span>}</span>
+                  : <span className="text-[11px] text-amber-700">Belum diisi</span>) },
                 { key: 'days', label: 'Hari', align: 'right', render: (row) => <span className="text-xs">{row.days}</span> },
                 { key: 'wage', label: 'Upah', align: 'right', render: (row) => <span className="font-mono text-xs">{formatCurrency(row.totalDailyWage)}</span> },
                 { key: 'overtime', label: 'Lembur', align: 'right', render: (row) => <span className="font-mono text-xs">{formatCurrency(row.totalOvertime)}</span> },

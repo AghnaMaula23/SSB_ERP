@@ -5,6 +5,8 @@ import { createStockMovement, getStageStock, listActiveMaterialTypes } from '../
 import { fieldErrorsFrom, formatNumber, stageCrumbs, todayIso } from '../utils/projectFormat.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
 import { MOVEMENT_TYPES } from '../utils/stockFormat.js';
+import { isPendingApproval } from '../../../../services/api.js';
+import { changeNeedsApproval } from '../../../../services/permissions.js';
 
 /**
  * Catat pemakaian / koreksi stok satu tahapan (material-stock:create — Divisi
@@ -62,6 +64,8 @@ export default function InventoryMovementPage({ project, stage, materialTypeId, 
     try {
       onSaved(await createStockMovement(stage.id, form));
     } catch (error) {
+      // Admin: diajukan ke Lapangan (notifikasi global) — kembali, jangan tampilkan sebagai error
+      if (isPendingApproval(error)) { onCancel(); return; }
       setErrors(fieldErrorsFrom(error));
       setFormError(error.message);
       setBusy(false);
@@ -70,6 +74,7 @@ export default function InventoryMovementPage({ project, stage, materialTypeId, 
 
   return (
     <FormPage
+      needsApproval={changeNeedsApproval()}
       breadcrumb={stageCrumbs(project, stage, { label: 'Inventory', href: `#/${divisionPrefix()}/projects/${project.id}/sub/${stage.id}/inventory` }, { label: 'Catat Mutasi' })}
       icon="🔁"
       title="Catat Mutasi Stok"

@@ -146,7 +146,9 @@ function PayrollDetail({ id, onChanged }) {
               <Fragment key={item.id}>
                 <tr>
                   <td className="text-sm"><b>{item.employee.fullName}</b><span className="block font-mono text-[11px] text-slate-400">{item.employee.employeeCode} · {DEPARTMENT[item.employee.department] || item.employee.department}</span></td>
-                  <td className="text-xs">{item.employee.bankName ? `${item.employee.bankName} ${item.employee.accountNumber || ''}` : <span className="text-slate-400">-</span>}</td>
+                  <td className="text-xs">{item.employee.accountNumber
+                    ? <><span className="font-mono">{item.employee.bankName ? `${item.employee.bankName} ` : ''}{item.employee.accountNumber}</span>{item.employee.accountName && item.employee.accountName !== item.employee.fullName && <span className="block text-[11px] text-slate-500">a.n. {item.employee.accountName}</span>}</>
+                    : <span className="text-[11px] text-amber-700">Belum diisi</span>}</td>
                   <td className="text-right font-mono text-xs">{formatCurrency(item.earnings)}<span className="block text-[11px] text-slate-400">{item.components.filter((c) => c.componentType === 'earning').map((c) => c.componentName).join(', ')}</span></td>
                   <td className="text-right font-mono text-xs text-red-600">{item.deductions ? `(${formatCurrency(item.deductions)})` : '–'}<span className="block text-[11px] text-slate-400">{item.components.filter((c) => c.componentType === 'deduction').map((c) => c.componentName).join(', ')}</span></td>
                   <td className="text-right font-mono text-sm font-bold">{formatCurrency(item.net)}</td>

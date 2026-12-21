@@ -3,10 +3,11 @@ import { GuardedLink, Notice } from '../../project/components/ProjectUi.jsx';
 import { formatDate, formatNumber, todayIso } from '../../project/utils/projectFormat.js';
 import { SESSIONS, groupTimesheet, monthRange } from '../utils/rentalFormat.js';
 import { listRentalWorkhours, voidRentalWorkhour } from '../services/rentalService.js';
-import { hasPermission } from '../../../../services/permissions.js';
+import { canChange } from '../../../../services/permissions.js';
 import { listDemoLogs } from '../services/rentalDemoService.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
 import { downloadCsv } from '../../../../utils/csv.js';
+import { isPendingApproval } from '../../../../services/api.js';
 
 const fmtHours = (value) => (value ? formatNumber(value) : '-');
 
@@ -34,7 +35,7 @@ export default function UnitTimesheet({ project, unit, canRecord }) {
   const [reloadKey, setReloadKey] = useState(0);
   const [actionError, setActionError] = useState('');
   const requestKey = `${unit.key}|${month}|${reloadKey}`;
-  const canVoid = canRecord && unit.kind !== 'demo' && hasPermission('workhour:update');
+  const canVoid = canRecord && unit.kind !== 'demo' && canChange('workhour:update');
   const loading = state.key !== requestKey;
 
   useEffect(() => {
@@ -56,7 +57,17 @@ export default function UnitTimesheet({ project, unit, canRecord }) {
     if (!reason?.trim()) return;
     setActionError('');
     try {
-      for (const logId of row.logIds) await voidRentalWorkhour(logId, reason);
+      let pending = 0;
+      for (const logId of row.logIds) {
+        try {
+          await voidRentalWorkhour(logId, reason);
+        } catch (error) {
+          // Admin: tiap sesi diajukan ke Lapangan — lanjutkan sesi berikutnya
+          if (!isPendingApproval(error)) throw error;
+          pending += 1;
+        }
+      }
+      if (pending) setActionError(`${pending} sesi diajukan untuk dibatalkan — menunggu persetujuan Divisi Lapangan.`);
     } catch (error) {
       setActionError(error.message);
     }

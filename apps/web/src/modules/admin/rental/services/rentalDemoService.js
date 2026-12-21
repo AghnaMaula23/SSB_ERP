@@ -142,6 +142,15 @@ export async function listDemoUnits(projectId) {
 }
 
 /** Di data contoh, unit baru langsung dianggap disetujui dan beroperasi. */
+/** Kontrak contoh: setiap baris pengajuan langsung menjadi unit aktif. */
+export async function addDemoUnits(projectId, request) {
+  const created = [];
+  for (const line of request.lines.filter((row) => row.equipmentTypeId)) {
+    created.push(...await addDemoUnit(projectId, { ...line, neededDate: request.neededDate, locationDetail: request.locationDetail }, line.typeName || 'Unit'));
+  }
+  return created;
+}
+
 export async function addDemoUnit(projectId, form, typeName) {
   const store = read();
   const list = store.units[projectId] || (store.units[projectId] = []);

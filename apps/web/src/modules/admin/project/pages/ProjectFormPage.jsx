@@ -3,6 +3,8 @@ import FormPage, { Field, InfoCard, SectionDivider } from '../components/FormPag
 import { createProject, updateProject } from '../services/projectService.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
 import { fieldErrorsFrom, formatCurrency } from '../utils/projectFormat.js';
+import { isPendingApproval } from '../../../../services/api.js';
+import { changeNeedsApproval } from '../../../../services/permissions.js';
 
 const toForm = (project) => ({
   projectName: project?.projectName || '',
@@ -40,6 +42,8 @@ export default function ProjectFormPage({ project, contractSummary, onCancel, on
       const saved = isEdit ? await updateProject(project.id, form) : await createProject(form);
       onSaved(saved);
     } catch (error) {
+      // Admin: diajukan ke Lapangan (notifikasi global) — kembali, jangan tampilkan sebagai error
+      if (isPendingApproval(error)) { onCancel(); return; }
       setErrors(fieldErrorsFrom(error));
       setFormError(error.message);
       setBusy(false);
@@ -48,6 +52,7 @@ export default function ProjectFormPage({ project, contractSummary, onCancel, on
 
   return (
     <FormPage
+      needsApproval={isEdit && changeNeedsApproval()}
       breadcrumb={isEdit
         ? [{ label: 'Project', href: `#/${divisionPrefix()}/projects` }, { label: project.projectName, href: `#/${divisionPrefix()}/projects/${project.id}` }, { label: 'Ubah' }]
         : [{ label: 'Project', href: `#/${divisionPrefix()}/projects` }, { label: 'Project Baru' }]}

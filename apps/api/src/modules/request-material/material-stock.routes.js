@@ -2,6 +2,7 @@ const { Router } = require('express');
 const { body, param, query } = require('express-validator');
 const validate = require('../../middleware/validate.js');
 const { authenticate, authorize } = require('../../middleware/auth.js');
+const { changeGate, changeHandler } = require('../project-change/project-change.gate.js');
 const controller = require('./material-stock.controller.js');
 
 // ============================================================
@@ -40,10 +41,10 @@ const createRules = [
 
 router.get('/', authorize('material-stock:read'), validate([subProjectQuery]), controller.stock);
 router.get('/movements', authorize('material-stock:read'), validate(movementListRules), controller.listMovements);
-router.post('/movements', authorize('material-stock:create'), validate(createRules), controller.createMovement);
-router.put('/movements/:id/cancel', authorize('material-stock:create'),
+router.post('/movements', changeGate('material-stock.create'), validate(createRules), changeHandler('material-stock.create', controller.createMovement));
+router.put('/movements/:id/cancel', changeGate('material-stock.cancel'),
   validate([param('id').isInt({ min: 1 }).withMessage('ID tidak valid').toInt(),
     body('reason').isString().trim().notEmpty().withMessage('Alasan pembatalan wajib diisi')]),
-  controller.cancelMovement);
+  changeHandler('material-stock.cancel', controller.cancelMovement));
 
 module.exports = router;

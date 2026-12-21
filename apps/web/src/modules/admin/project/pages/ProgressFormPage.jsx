@@ -4,6 +4,8 @@ import { EmptyPanel, LoadingPanel } from '../components/ProjectUi.jsx';
 import { createProgressLog, getProgressLog, updateProgressLog } from '../services/projectService.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
 import { fieldErrorsFrom, formatDate, formatVolume, stageCrumbs, todayIso, unitLabel } from '../utils/projectFormat.js';
+import { isPendingApproval } from '../../../../services/api.js';
+import { changeNeedsApproval } from '../../../../services/permissions.js';
 
 const WEATHER_OPTIONS = ['Cerah', 'Berawan', 'Gerimis', 'Hujan', 'Hujan Lebat'];
 
@@ -86,6 +88,8 @@ export default function ProgressFormPage({ project, stage, logId, onCancel, onSa
         : await createProgressLog(stage.id, form);
       onSaved(saved);
     } catch (error) {
+      // Admin: diajukan ke Lapangan (notifikasi global) — kembali, jangan tampilkan sebagai error
+      if (isPendingApproval(error)) { onCancel(); return; }
       setErrors(fieldErrorsFrom(error));
       setFormError(error.message);
       setBusy(false);
@@ -113,6 +117,7 @@ export default function ProgressFormPage({ project, stage, logId, onCancel, onSa
 
   return (
     <FormPage
+      needsApproval={changeNeedsApproval()}
       breadcrumb={crumbs}
       icon="📝"
       title={isEdit ? `Ubah Progress ${formatDate(original?.progressDate)}` : 'Input Progress Harian'}

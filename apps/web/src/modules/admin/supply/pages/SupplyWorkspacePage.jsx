@@ -4,11 +4,12 @@ import { EmptyPanel, LoadingPanel } from '../../project/components/ProjectUi.jsx
 import SupplyProjectPickerPage from './SupplyProjectPickerPage.jsx';
 import SupplyProjectFormPage from './SupplyProjectFormPage.jsx';
 import SupplyDetailPage from './SupplyDetailPage.jsx';
-import { createSupplyProject, getSupplyProject, listSupplyProjects, updateSupplyProject } from '../services/supplyService.js';
+import { createSupplyProject, getSupplyProject, listSupplyProjects, updateSupplyProject, uploadSupplyLetters } from '../services/supplyService.js';
 import { isDemoId, listDemoSupplyProjects, updateDemoSupplyProject } from '../services/demoSupplyService.js';
 import { hasPermission } from '../../../../services/permissions.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
 import { parseSupplyRoute } from '../utils/supplyRoute.js';
+import { isPendingApproval } from '../../../../services/api.js';
 
 function BackPanel({ icon = '🔒', title, children, href = `#/${divisionPrefix()}/supply` }) {
   return <EmptyPanel icon={icon} title={title} action={<a href={href} className="btn btn-secondary text-xs">← Kembali</a>}>{children}</EmptyPanel>;
@@ -72,15 +73,38 @@ export default function SupplyWorkspacePage({ route, onNavigate, onBackToModules
     if (extra.id === saved.id) setExtra((current) => ({ ...current, project: saved }));
   };
 
+  /**
+   * Simpan kontrak lalu unggah surat yang dipilih. Kontraknya sudah tersimpan
+   * walau unggah gagal — jangan disembunyikan, beri tahu file-nya yang gagal.
+   */
+  const saveWithLetters = async (save, letters, doneText, existingId) => {
+    let saved;
+    try {
+      saved = await save();
+    } catch (error) {
+      // Admin mengubah kontrak = diajukan ke Lapangan. Surat tetap diunggah langsung
+      // (lampiran, bukan perubahan data) supaya tidak hilang.
+      if (isPendingApproval(error) && existingId && letters.length) await uploadSupplyLetters(existingId, letters).catch(() => {});
+      throw error;
+    }
+    if (!letters.length) return { saved, text: doneText(saved) };
+    try {
+      const stored = await uploadSupplyLetters(saved.id, letters);
+      return { saved: { ...saved, letters: stored }, text: `${doneText(saved)} ${letters.length} file surat diunggah.` };
+    } catch (error) {
+      return { saved, text: `${doneText(saved)} Tetapi unggah surat gagal: ${error.message} Coba lagi lewat “Ubah”.` };
+    }
+  };
+
   const renderContent = () => {
     if (selection.form === 'project-new') {
       if (!permissions.createProject) return <BackPanel title="Tidak bisa dibuka">Anda tidak memiliki izin membuat kontrak supply.</BackPanel>;
       return (
         <SupplyProjectFormPage
           key={route}
-          onSubmitForm={createSupplyProject}
+          onSubmitForm={(form, letters) => saveWithLetters(() => createSupplyProject(form), letters, (saved) => `Kontrak ${saved.projectCode} dibuat${saved.items?.length ? ` dengan ${saved.items.length} item material` : ''}.`)}
           onCancel={() => onNavigate(`${divisionPrefix()}/supply`)}
-          onSaved={(saved) => { upsertProject(saved); goWithNotice(`${divisionPrefix()}/supply/${saved.id}`, `Kontrak ${saved.projectCode} dibuat.`); }}
+          onSaved={({ saved, text }) => { upsertProject(saved); goWithNotice(`${divisionPrefix()}/supply/${saved.id}`, text); }}
         />
       );
     }
@@ -103,9 +127,12 @@ export default function SupplyWorkspacePage({ route, onNavigate, onBackToModules
         <SupplyProjectFormPage
           key={route}
           project={project}
-          onSubmitForm={(form) => (project.isDemo ? updateDemoSupplyProject(project.id, form) : updateSupplyProject(project.id, form))}
+          onSubmitForm={(form, letters) => (project.isDemo
+            ? updateDemoSupplyProject(project.id, form).then((saved) => ({ saved, text: 'Data kontrak diperbarui.' }))
+            : saveWithLetters(() => updateSupplyProject(project.id, form), letters, () => 'Data kontrak diperbarui.', project.id))}
+          onLettersChanged={(letters) => upsertProject({ ...project, letters })}
           onCancel={() => onNavigate(detail)}
-          onSaved={(saved) => { upsertProject(saved); goWithNotice(detail, 'Data kontrak diperbarui.'); }}
+          onSaved={({ saved, text }) => { upsertProject(saved); goWithNotice(detail, text); }}
         />
       );
     }

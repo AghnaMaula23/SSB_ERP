@@ -19,6 +19,8 @@ import WageClaimListPage from './WageClaimListPage.jsx';
 import WageClaimFormPage from './WageClaimFormPage.jsx';
 import WageClaimDetailPage from './WageClaimDetailPage.jsx';
 import PaymentProofFormPage from './PaymentProofFormPage.jsx';
+import ChangeRequestListPage from './ChangeRequestListPage.jsx';
+import ChangeRequestDetailPage from './ChangeRequestDetailPage.jsx';
 
 /** Modul milik Divisi Lapangan. Setiap halaman tujuan menampilkan pesan sukses dari form. */
 export default function FieldWorkspacePage({ route, onNavigate, onBackToModules, onSignOut }) {
@@ -30,6 +32,11 @@ export default function FieldWorkspacePage({ route, onNavigate, onBackToModules,
   const shared = { initialNotice: notice };
 
   const renderContent = () => {
+    if (section === 'approval') {
+      return view === 'detail'
+        ? <ChangeRequestDetailPage key={route} recordId={id} basePath="lapangan/approval" onDone={(text) => go('lapangan/approval', text)} />
+        : <ChangeRequestListPage key={route} {...shared} mode="decide" basePath="lapangan/approval" />;
+    }
     if (section === 'material') {
       const detail = `lapangan/material/${id}`;
       switch (view) {

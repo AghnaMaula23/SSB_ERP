@@ -8,6 +8,7 @@ const progress = require('./progress.service.js');
 const pool = require('./pool.service.js');
 const materialPool = require('./material-pool.service.js');
 const allocation = require('./allocation.service.js');
+const supplyContract = require('./supply-contract.service.js');
 
 // ============================================================
 // PROJECT HEADERS — tiga tipe, satu set handler
@@ -42,6 +43,20 @@ const updateProject = async (req, res, next) => {
   try {
     const data = await service.update(req.projectKind, req.params.id, req.body);
     return success(res, data, 'Project berhasil diperbarui');
+  } catch (err) { next(err); }
+};
+
+const addSupplyLetters = async (req, res, next) => {
+  try {
+    const data = await supplyContract.addLetters(req.params.id, req.uploads, req.user.id);
+    return created(res, data, 'Surat berhasil diunggah');
+  } catch (err) { next(err); }
+};
+
+const removeSupplyLetter = async (req, res, next) => {
+  try {
+    const data = await supplyContract.removeLetter(req.params.id, req.params.fileId, req.user.id);
+    return success(res, data, 'Surat dihapus');
   } catch (err) { next(err); }
 };
 
@@ -300,5 +315,6 @@ module.exports = {
   listProgressLogs, detailProgressLog, createProgressLog, updateProgressLog, validateProgressLog,
   listPools, detailPool, createPool, changePoolStatus, addPoolItem, bindPoolItemUnit, setPoolItemOperator, closePoolItem,
   listMaterialPools, detailMaterialPool, createMaterialPool, changeMaterialPoolStatus, addMaterialPoolItem, removeMaterialPoolItem,
+  addSupplyLetters, removeSupplyLetter,
   listAllocations, detailAllocation, createAllocation, receiveAllocation, changeAllocationStatus,
 };

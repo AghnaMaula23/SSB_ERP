@@ -9,7 +9,7 @@ const { toNumber, toDateOnly, coerceDates, pickWritable, shapeActor, ACTOR_SELEC
 // docs/skema-tenaga-kerja-harian.md). Identitas saja: upah milik penugasan.
 // ============================================================
 
-const WRITABLE_FIELDS = ['fullName', 'idNumber', 'phone', 'defaultRole', 'joinedAt', 'notes'];
+const WRITABLE_FIELDS = ['fullName', 'idNumber', 'phone', 'defaultRole', 'joinedAt', 'bankName', 'accountNumber', 'accountName', 'notes'];
 
 /** Lama kerja dalam tahun penuh — dihitung, tidak disimpan (basi besok pagi). */
 const yearsSince = (date) => {
@@ -30,6 +30,10 @@ const shapeWorker = (row) => ({
   defaultRole: row.defaultRole,
   joinedAt: toDateOnly(row.joinedAt),
   yearsOfService: yearsSince(row.joinedAt),
+  // Rekening = acuan transfer upah di luar sistem
+  bankName: row.bankName,
+  accountNumber: row.accountNumber,
+  accountName: row.accountName,
   notes: row.notes,
   createdBy: shapeActor(row.createdByUser),
   createdAt: row.createdAt,
@@ -47,7 +51,7 @@ const findOrFail = async (id, client = prisma) => {
 /** Teks bebas dirapikan; string kosong = dikosongkan. */
 const normalize = (payload) => {
   const data = pickWritable(payload, WRITABLE_FIELDS);
-  for (const key of ['fullName', 'idNumber', 'phone', 'defaultRole', 'notes']) {
+  for (const key of ['fullName', 'idNumber', 'phone', 'defaultRole', 'bankName', 'accountNumber', 'accountName', 'notes']) {
     if (typeof data[key] === 'string') data[key] = data[key].trim() || null;
   }
   if (data.joinedAt) assertNotFuture(data.joinedAt, 'Tanggal bergabung');

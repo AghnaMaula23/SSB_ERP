@@ -4,20 +4,20 @@ import { MockBanner } from '../../project/components/ProjectUi.jsx';
 import UnitFields from '../components/UnitFields.jsx';
 import { fieldErrorsFrom } from '../../project/utils/projectFormat.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
-import { emptyUnitForm, validateUnitForm } from '../utils/unitForm.js';
+import { emptyUnitRequest, hasErrors, totalUnits, validateUnitRequest } from '../utils/unitForm.js';
 
-/** "Unit Baru" — ajukan unit tambahan untuk kontrak rental (Request Alat). */
+/** "Unit Baru" — ajukan unit tambahan (banyak baris sekaligus) untuk kontrak rental (Request Alat). */
 export default function RentalUnitFormPage({ project, onSubmitForm, onCancel, onSaved }) {
-  const [form, setForm] = useState(() => emptyUnitForm({ neededDate: project.contractStartDate, locationDetail: project.location }));
+  const [form, setForm] = useState(() => emptyUnitRequest({ neededDate: project.contractStartDate, locationDetail: project.location }));
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    const nextErrors = validateUnitForm(form);
+    const nextErrors = validateUnitRequest(form);
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length) return;
+    if (hasErrors(nextErrors)) return;
     setBusy(true);
     setFormError('');
     try {
@@ -38,7 +38,7 @@ export default function RentalUnitFormPage({ project, onSubmitForm, onCancel, on
       busy={busy}
       onCancel={onCancel}
       onSubmit={handleSubmit}
-      submitLabel="➤ Submit Request"
+      submitLabel={totalUnits(form) > 1 ? `➤ Submit Request (${totalUnits(form)} unit)` : '➤ Submit Request'}
       footerNote={project.isDemo ? 'Kontrak contoh: unit langsung aktif.' : 'Request langsung masuk antrean Divisi Alat.'}
       aside={(
         <InfoCard title="Setelah diajukan">

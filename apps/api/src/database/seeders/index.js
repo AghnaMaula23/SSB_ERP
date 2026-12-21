@@ -165,6 +165,11 @@ const PERMISSIONS = [
   { module: 'cash-advance', action: 'read',    label: 'Lihat kasbon karyawan dan sisa utangnya' },
   { module: 'cash-advance', action: 'create',  label: 'Ajukan dan batalkan kasbon karyawan (Admin)' },
   { module: 'cash-advance', action: 'approve', label: 'Setujui/tolak/void kasbon (Finance) — menjurnal piutang karyawan' },
+  // Approval Center Lapangan: perubahan data project oleh Admin (header, tahapan, pekerja,
+  // progress, log tenaga kerja, jam kerja alat, stok material) menunggu persetujuan Lapangan
+  { module: 'project-change', action: 'read',    label: 'Lihat pengajuan perubahan data project' },
+  { module: 'project-change', action: 'request', label: 'Ajukan perubahan data project — ditulis setelah disetujui Lapangan (Admin)' },
+  { module: 'project-change', action: 'approve', label: 'Setujui/tolak pengajuan perubahan data project (Lapangan)' },
 ];
 
 // Kategori kas Divisi Alat. Data master, bukan data demo — sistem tidak bisa
@@ -252,6 +257,9 @@ const ROLE_PERMISSIONS = {
     'employee:read', 'employee:create', 'employee:update',
     // Admin mengajukan kasbon karyawan — keputusan & pencairan milik Finance
     'cash-advance:read', 'cash-advance:create',
+    // Perubahan Admin di dalam project (termasuk data lapangan) DIAJUKAN, bukan langsung
+    // ditulis — dijalankan setelah Divisi Lapangan menyetujui (Approval Center Lapangan)
+    'project-change:read', 'project-change:request',
   ],
   // Finance hanya menyentuh sisi persetujuan dana, bukan operasional alat
   // `cash:read` dipakai layar approval untuk menampilkan proyeksi saldo setelah
@@ -339,7 +347,9 @@ const ROLE_PERMISSIONS = {
     // Lapangan pengaju dana operasional — tanpa validate/approve
     'field-cash:read', 'field-cash:create',
     // Lapangan mengajukan klaim upah, membayar pekerja, lalu mengunggah bukti
-    'labor-claim:read', 'labor-claim:create'],
+    'labor-claim:read', 'labor-claim:create',
+    // Lapangan memutuskan perubahan data project yang diajukan Admin
+    'project-change:read', 'project-change:approve'],
 };
 
 async function main() {

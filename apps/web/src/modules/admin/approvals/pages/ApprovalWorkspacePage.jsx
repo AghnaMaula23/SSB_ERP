@@ -11,6 +11,10 @@ import FieldCashReview from './FieldCashReview.jsx';
 import WageClaimReview from './WageClaimReview.jsx';
 import { getApprovalSummary } from '../services/approvalService.js';
 import { parseApprovalRoute } from '../utils/approvalRoute.js';
+import ChangeRequestListPage from '../../../lapangan/pages/ChangeRequestListPage.jsx';
+import ChangeRequestDetailPage from '../../../lapangan/pages/ChangeRequestDetailPage.jsx';
+import { getChangeRequestSummary } from '../../../lapangan/services/changeRequestService.js';
+import { hasPermission } from '../../../../services/permissions.js';
 
 /**
  * Enam antrean Admin, urut sesuai alur. `sourceType` = sumber di /api/approval-queue.
@@ -22,7 +26,11 @@ const TABS = [
   { key: 'progress', label: 'Progress Harian', icon: '📈', sourceType: 'progress_log' },
   { key: 'kas', label: 'Kas Lapangan', icon: '💵', sourceType: 'field_operational_request' },
   { key: 'upah', label: 'Klaim Upah Harian', icon: '👷', sourceType: 'labor_wage_claim' },
+  // Arah sebaliknya: perubahan project yang Admin ajukan, menunggu Divisi Lapangan
+  { key: 'lapangan', label: 'Pengajuan ke Lapangan', icon: '📤', permission: 'project-change:read' },
 ];
+
+const visibleTabs = () => TABS.filter((tab) => !tab.permission || hasPermission(tab.permission));
 
 /** Jumlah yang menunggu Admin per tab — dari summary backend. */
 function useTabCounts(refreshKey) {
@@ -40,6 +48,11 @@ function useTabCounts(refreshKey) {
         setCounts((previous) => ({ ...previous, ...next }));
       })
       .catch(() => {});
+    if (hasPermission('project-change:read')) {
+      getChangeRequestSummary()
+        .then((result) => { if (!cancelled) setCounts((previous) => ({ ...previous, lapangan: result.pendingCount })); })
+        .catch(() => {});
+    }
     return () => { cancelled = true; };
   }, [refreshKey]);
   return counts;
@@ -89,8 +102,12 @@ export default function ApprovalWorkspacePage({ route, onNavigate, onBackToModul
     case 'upah':
       content = <WageClaimReview key={route} recordId={selection.recordId} onDone={backWithNotice} />;
       break;
+    case 'lapangan':
+      content = <ChangeRequestDetailPage key={route} recordId={selection.recordId} basePath="admin/approvals/lapangan" listLabel="Pengajuan ke Lapangan" crumbs={[{ label: 'Divisi Admin' }, { label: 'Pusat Approval', href: '#/admin/approvals' }]} onDone={backWithNotice} />;
+      break;
     default:
       if (selection.tab === 'pr') content = <PurchaseRequestQueue key={route} initialNotice={flashFor(listRoute)} />;
+      else if (selection.tab === 'lapangan') content = <ChangeRequestListPage key={route} embedded mode="mine" basePath="admin/approvals/lapangan" initialNotice={flashFor(listRoute)} />;
       else content = <ApprovalQueue key={route} sourceType={activeTab.sourceType} initialNotice={flashFor(listRoute)} />;
   }
 
@@ -103,10 +120,10 @@ export default function ApprovalWorkspacePage({ route, onNavigate, onBackToModul
           {/* Mobile: strip yang bisa digeser. Desktop: grid 6 kolom / 3 kolom. */}
           <nav
             ref={tabStripRef}
-            className="-mx-4 -mt-2 mb-6 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 xl:grid-cols-6"
+            className="-mx-4 -mt-2 mb-6 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 xl:grid-cols-7"
             aria-label="Antrean approval"
           >
-            {TABS.map((tab) => {
+            {visibleTabs().map((tab) => {
               const active = tab.key === selection.tab;
               const count = counts[tab.key];
               return (

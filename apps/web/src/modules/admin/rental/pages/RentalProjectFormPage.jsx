@@ -5,7 +5,9 @@ import UnitFields from '../components/UnitFields.jsx';
 import { fieldErrorsFrom } from '../../project/utils/projectFormat.js';
 import { BILLING_METHODS } from '../utils/rentalFormat.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
-import { emptyUnitForm, validateUnitForm } from '../utils/unitForm.js';
+import { emptyUnitRequest, filledLines, hasErrors, validateUnitRequest } from '../utils/unitForm.js';
+import { isPendingApproval } from '../../../../services/api.js';
+import { changeNeedsApproval } from '../../../../services/permissions.js';
 
 const toForm = (project) => ({
   clientName: project?.clientName || '',
@@ -18,15 +20,16 @@ const toForm = (project) => ({
 });
 
 /**
- * "Transaksi Baru" — kontrak rental. Saat membuat, unit pertama boleh langsung
- * diisi seperti di prototype; workspace lalu mengirimnya sebagai Request Alat
- * setelah kontraknya tersimpan (`onSubmitForm(form, unitForm | null)`).
+ * "Transaksi Baru" — kontrak rental. Saat membuat, unit boleh langsung diisi —
+ * banyak baris sekaligus seperti item PO Divisi Alat; workspace lalu
+ * mengirimnya sebagai SATU Request Alat setelah kontraknya tersimpan
+ * (`onSubmitForm(form, unitRequest | null)`).
  */
 export default function RentalProjectFormPage({ project, onSubmitForm, onCancel, onSaved }) {
   const isEdit = Boolean(project);
   const [form, setForm] = useState(() => toForm(project));
   const [withUnit, setWithUnit] = useState(!isEdit);
-  const [unit, setUnit] = useState(() => emptyUnitForm());
+  const [unit, setUnit] = useState(() => emptyUnitRequest());
   const [errors, setErrors] = useState({});
   const [unitErrors, setUnitErrors] = useState({});
   const [formError, setFormError] = useState('');
@@ -47,16 +50,18 @@ export default function RentalProjectFormPage({ project, onSubmitForm, onCancel,
     if (!form.clientName.trim()) nextErrors.clientName = 'Nama penyewa wajib diisi.';
     if (!form.projectName.trim()) nextErrors.projectName = 'Nama pekerjaan penyewa wajib diisi.';
     if (form.contractStartDate && form.contractEndDate && form.contractStartDate > form.contractEndDate) nextErrors.contractEndDate = 'Periode akhir tidak boleh sebelum periode mulai.';
-    const nextUnitErrors = withUnit ? validateUnitForm(unit, { optional: true }) : {};
+    const nextUnitErrors = withUnit ? validateUnitRequest(unit, { optional: true }) : {};
     setErrors(nextErrors);
     setUnitErrors(nextUnitErrors);
-    if (Object.keys(nextErrors).length || Object.keys(nextUnitErrors).length) return;
+    if (Object.keys(nextErrors).length || hasErrors(nextUnitErrors)) return;
 
     setBusy(true);
     setFormError('');
     try {
-      onSaved(await onSubmitForm(form, withUnit && unit.equipmentTypeId ? unit : null));
+      onSaved(await onSubmitForm(form, withUnit && filledLines(unit).length ? unit : null));
     } catch (error) {
+      // Admin: perubahan kontrak diajukan ke Lapangan (notifikasi global)
+      if (isPendingApproval(error)) { onCancel(); return; }
       const apiErrors = fieldErrorsFrom(error);
       if (apiErrors.rentalProjectName) apiErrors.projectName = apiErrors.rentalProjectName;
       setErrors(apiErrors);
@@ -67,6 +72,7 @@ export default function RentalProjectFormPage({ project, onSubmitForm, onCancel,
 
   return (
     <FormPage
+      needsApproval={isEdit && !project.isDemo && changeNeedsApproval()}
       breadcrumb={isEdit
         ? [{ label: 'Rental', href: `#/${divisionPrefix()}/rental` }, { label: project.projectName, href: `#/${divisionPrefix()}/rental/${project.id}` }, { label: 'Ubah' }]
         : [{ label: 'Rental', href: `#/${divisionPrefix()}/rental` }, { label: 'Transaksi Baru' }]}
@@ -124,10 +130,10 @@ export default function RentalProjectFormPage({ project, onSubmitForm, onCancel,
 
       {!isEdit && (
         <>
-          <SectionDivider>Unit Pertama</SectionDivider>
+          <SectionDivider>Unit yang Disewa</SectionDivider>
           <label className="-mt-2 flex items-center gap-2 text-xs text-slate-600">
             <input type="checkbox" checked={withUnit} onChange={(event) => setWithUnit(event.target.checked)} className="accent-brand-700" />
-            Langsung ajukan unit untuk kontrak ini (bisa juga ditambah nanti lewat “Unit Baru”)
+            Langsung ajukan unit untuk kontrak ini — bisa beberapa jenis sekaligus (bisa juga ditambah nanti lewat “Unit Baru”)
           </label>
           {withUnit && (
             <UnitFields

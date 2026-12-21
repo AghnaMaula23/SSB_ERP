@@ -6,6 +6,8 @@ import { SESSIONS, minutesBetween } from '../utils/rentalFormat.js';
 import { createRentalSheet } from '../services/rentalService.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
 import { addDemoLogs } from '../services/rentalDemoService.js';
+import { isPendingApproval } from '../../../../services/api.js';
+import { changeNeedsApproval } from '../../../../services/permissions.js';
 
 const initialSessions = () => Object.fromEntries(SESSIONS.map((session) => [session.key, {
   enabled: session.key !== 'overtime',
@@ -83,6 +85,7 @@ export default function SheetFormPage({ project, unit, onCancel, onSaved }) {
       })));
       onSaved({ workDate, total });
     } catch (error) {
+      if (isPendingApproval(error)) { onCancel(); return; }
       setFormError(error.message);
       setBusy(false);
     }
@@ -90,6 +93,7 @@ export default function SheetFormPage({ project, unit, onCancel, onSaved }) {
 
   return (
     <FormPage
+      needsApproval={unit.kind !== 'demo' && changeNeedsApproval()}
       breadcrumb={[{ label: 'Rental', href: `#/${divisionPrefix()}/rental` }, { label: project.projectName, href: `#/${divisionPrefix()}/rental/${project.id}/unit/${unit.key}` }, { label: unit.assetCode || unit.typeName }, { label: 'Input Sheet' }]}
       icon="📝"
       title="Input Sheet"

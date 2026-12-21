@@ -4,6 +4,8 @@ import { EmptyPanel, LoadingPanel } from '../components/ProjectUi.jsx';
 import { createWorkhourLog, listAllocations } from '../services/projectService.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
 import { fieldErrorsFrom, stageCrumbs, subProjectTypeLabel, todayIso } from '../utils/projectFormat.js';
+import { isPendingApproval } from '../../../../services/api.js';
+import { changeNeedsApproval } from '../../../../services/permissions.js';
 
 const toMinutes = (time) => {
   if (!time) return null;
@@ -71,6 +73,8 @@ export default function WorkhourFormPage({ project, stage, onCancel, onSaved }) 
     try {
       onSaved(await createWorkhourLog({ ...form, totalWorkhour: total }));
     } catch (error) {
+      // Admin: diajukan ke Lapangan (notifikasi global) — kembali, jangan tampilkan sebagai error
+      if (isPendingApproval(error)) { onCancel(); return; }
       setErrors(fieldErrorsFrom(error));
       setFormError(error.message);
       setBusy(false);
@@ -89,6 +93,7 @@ export default function WorkhourFormPage({ project, stage, onCancel, onSaved }) 
 
   return (
     <FormPage
+      needsApproval={changeNeedsApproval()}
       breadcrumb={stageCrumbs(project, stage, { label: 'Timesheet Alat', href: `#/${divisionPrefix()}/projects/${project.id}/sub/${stage.id}/timesheet` }, { label: 'Input Jam Kerja' })}
       icon="⏱️"
       title="Input Jam Kerja Alat"

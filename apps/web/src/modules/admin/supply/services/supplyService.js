@@ -19,6 +19,18 @@ const nullIfBlank = (value) => {
   return text === '' ? null : text;
 };
 
+const numberOrNull = (value) => (String(value ?? '').trim() === '' ? null : Number(value));
+
+/** Baris item material form → body API. Satuan tidak dikirim: milik jenis material (D1). */
+export const itemsPayload = (items = []) => items
+  .filter((item) => item.materialTypeId)
+  .map((item) => ({
+    materialTypeId: Number(item.materialTypeId),
+    targetQuantity: numberOrNull(item.targetQuantity),
+    unitPrice: numberOrNull(item.unitPrice),
+    notes: nullIfBlank(item.notes),
+  }));
+
 const payload = (form) => ({
   supplyProjectName: form.projectName.trim(),
   clientName: nullIfBlank(form.clientName),
@@ -26,6 +38,8 @@ const payload = (form) => ({
   contractNo: nullIfBlank(form.contractNo),
   contractStartDate: nullIfBlank(form.contractStartDate),
   contractEndDate: nullIfBlank(form.contractEndDate),
+  // Daftar utuh pengganti — backend menghapus item yang tidak dikirim lagi
+  items: itemsPayload(form.items),
 });
 
 export async function listSupplyProjects({ page = 1, limit = 100, status, search } = {}) {
@@ -48,3 +62,21 @@ export async function updateSupplyProject(id, form) {
 export async function changeSupplyProjectStatus(id, status) {
   return apiRequest(`${SUPPLY_API}/${id}/status`, { method: 'PUT', body: JSON.stringify({ status }) });
 }
+
+// ============================================================
+// FOTO / SCAN SURAT KONTRAK — multipart field `files` (JPG/PNG/WebP/PDF ≤ 10 MB)
+// ============================================================
+
+/** Unggah 1..10 file surat. Balikan: daftar surat kontrak terkini. */
+export async function uploadSupplyLetters(id, files) {
+  const body = new FormData();
+  files.forEach((file) => body.append('files', file));
+  return apiRequest(`${SUPPLY_API}/${id}/letters`, { method: 'POST', body });
+}
+
+export async function removeSupplyLetter(id, fileId) {
+  return apiRequest(`${SUPPLY_API}/${id}/letters/${fileId}`, { method: 'DELETE' });
+}
+
+/** Master jenis material aktif (pilihan item kontrak). */
+export { listActiveMaterialTypes } from '../../project/services/materialStockService.js';

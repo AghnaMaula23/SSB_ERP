@@ -5,6 +5,7 @@ const { toDateOnly, coerceDates, pickWritable, shapeActor, ACTOR_SELECT } = requ
 const { claimTransition } = require('../../utils/status-transition.js');
 const { CLOSED_STATUSES, lockForClosing, assertNothingOpen } = require('./context-lock.js');
 const closingArchive = require('../project-file/closing-archive.service.js');
+const supplyContract = require('./supply-contract.service.js');
 
 // ============================================================
 // Tiga tipe project sengaja DIPISAH FISIK (keputusan PM), bukan satu tabel
@@ -46,6 +47,8 @@ const PROJECT_TYPES = {
     writable: ['supplyProjectName', 'clientName', 'location', 'contractNo',
       'contractStartDate', 'contractEndDate'],
     dateFields: ['contractStartDate', 'contractEndDate'],
+    // Item material & foto surat kontrak (supply-contract.service)
+    extraInclude: supplyContract.INCLUDE,
   },
 };
 
@@ -78,6 +81,7 @@ const shapeProject = (config, row) => ({
         contractEndDate: toDateOnly(row.contractEndDate),
       }),
   ...(config.model === 'externalRentalProject' && { billingMethod: row.billingMethod }),
+  ...(config.model === 'externalSupplyProject' && supplyContract.shapeExtras(row)),
   status: row.status,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
@@ -150,10 +154,13 @@ const create = async (kind, payload, user) => {
 
   const row = await prisma.$transaction(async (tx) => {
     const code = await nextDocumentNumber(tx, config.docType, { pad: PROJECT_DOC_PAD });
-    return tx[config.model].create({
+    const created = await tx[config.model].create({
       data: { ...writable, [config.codeField]: code, createdBy: user.id },
       include: includeFor(config),
     });
+    if (config.model !== 'externalSupplyProject' || !Array.isArray(payload.items) || !payload.items.length) return created;
+    await supplyContract.replaceItems(tx, created.id, payload.items);
+    return tx[config.model].findUnique({ where: { id: created.id }, include: includeFor(config) });
   });
 
   return shapeProject(config, row);
@@ -172,10 +179,13 @@ const update = async (kind, id, payload) => {
   const writable = coerceDates(pickWritable(payload, config.writable), config.dateFields);
   assertDateOrder(config, { ...row, ...writable });
 
-  const updated = await prisma[config.model].update({
-    where: { id },
-    data: writable,
-    include: includeFor(config),
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx[config.model].update({ where: { id }, data: writable });
+    // Supply: `items` dikirim = daftar utuh pengganti; tidak dikirim = item tidak disentuh
+    if (config.model === 'externalSupplyProject' && Array.isArray(payload.items)) {
+      await supplyContract.replaceItems(tx, id, payload.items);
+    }
+    return tx[config.model].findUnique({ where: { id }, include: includeFor(config) });
   });
   return shapeProject(config, updated);
 };

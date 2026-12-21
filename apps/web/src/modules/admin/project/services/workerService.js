@@ -61,6 +61,9 @@ const workerPayload = (form) => ({
   phone: nullable(form.phone),
   joinedAt: nullable(form.joinedAt),
   defaultRole: nullable(form.defaultRole) ?? nullable(form.assignedRole),
+  bankName: nullable(form.bankName),
+  accountNumber: nullable(form.accountNumber),
+  accountName: nullable(form.accountName),
 });
 
 const assignmentPayload = (form) => ({

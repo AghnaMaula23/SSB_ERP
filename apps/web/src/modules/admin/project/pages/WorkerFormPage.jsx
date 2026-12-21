@@ -6,19 +6,23 @@ import {
 } from '../services/workerService.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
 import { fieldErrorsFrom, stageCrumbs, todayIso } from '../utils/projectFormat.js';
+import { isPendingApproval } from '../../../../services/api.js';
+import { changeNeedsApproval } from '../../../../services/permissions.js';
 
 const emptyForm = (stage) => ({
   projectWorkerId: '',
   fullName: '', idNumber: '', phone: '', joinedAt: '', defaultRole: '',
+  bankName: '', accountNumber: '', accountName: '',
   workerType: 'daily', assignedRole: WORKER_ROLES[0], dailyWage: '',
   startDate: stage.contractStartDate && stage.contractStartDate > todayIso() ? stage.contractStartDate : todayIso(),
   endDate: '', notes: '',
 });
 
-const IDENTITY_FIELDS = ['fullName', 'idNumber', 'phone', 'joinedAt'];
+const IDENTITY_FIELDS = ['fullName', 'idNumber', 'phone', 'joinedAt', 'bankName', 'accountNumber', 'accountName'];
 const identityOf = (person) => ({
   fullName: person?.fullName || '', idNumber: person?.idNumber || '', phone: person?.phone || '',
   joinedAt: person?.joinedAt || '', defaultRole: person?.defaultRole || '',
+  bankName: person?.bankName || '', accountNumber: person?.accountNumber || '', accountName: person?.accountName || '',
 });
 
 /**
@@ -94,6 +98,8 @@ export default function WorkerFormPage({ project, stage, workerId, onCancel, onS
     if (!form.fullName.trim()) nextErrors.fullName = 'Nama wajib diisi.';
     if (form.idNumber.trim() && !/^\d{16}$/.test(form.idNumber.trim())) nextErrors.idNumber = 'NIK harus 16 digit angka (atau kosongkan).';
     if (form.phone.trim() && !/^[0-9+\-\s]{8,16}$/.test(form.phone.trim())) nextErrors.phone = 'Nomor telepon tidak valid.';
+    if (form.accountNumber.trim() && !/^[0-9\-\s.]{5,50}$/.test(form.accountNumber.trim())) nextErrors.accountNumber = 'Nomor rekening hanya angka (boleh spasi/tanda hubung).';
+    if (form.accountNumber.trim() && !form.bankName.trim()) nextErrors.bankName = 'Isi nama bank untuk nomor rekening ini.';
     if (!(Number(form.dailyWage) > 0)) nextErrors.dailyWage = 'Upah harian wajib diisi — kontrak maupun harian dibayar per hari.';
     if (!form.startDate) nextErrors.startDate = 'Tanggal mulai wajib diisi.';
     if (form.startDate && form.endDate && form.startDate > form.endDate) nextErrors.endDate = 'Selesai tidak boleh sebelum mulai.';
@@ -112,11 +118,19 @@ export default function WorkerFormPage({ project, stage, workerId, onCancel, onS
         originalIdentity.current = identityOf(created);
         setForm((current) => ({ ...current, projectWorkerId }));
       } else if (identityChanged()) {
-        originalIdentity.current = identityOf(await updateWorker(projectWorkerId, form));
+        try {
+          originalIdentity.current = identityOf(await updateWorker(projectWorkerId, form));
+        } catch (error) {
+          // Admin: identitas diajukan ke Lapangan; penugasan tetap diproses di bawah
+          if (!isPendingApproval(error)) throw error;
+        }
       }
       const saved = isEdit ? await updateAssignment(workerId, form) : await createAssignment(stage.id, projectWorkerId, form);
       onSaved(saved);
     } catch (error) {
+      // Admin: diajukan ke Lapangan (notifikasi global). Pekerja baru harus disetujui
+      // dulu sebelum bisa ditugaskan, jadi penugasannya diajukan setelah itu.
+      if (isPendingApproval(error)) { onCancel(); return; }
       setErrors(fieldErrorsFrom(error));
       setFormError(error.message);
       setBusy(false);
@@ -130,6 +144,7 @@ export default function WorkerFormPage({ project, stage, workerId, onCancel, onS
 
   return (
     <FormPage
+      needsApproval={changeNeedsApproval()}
       breadcrumb={stageCrumbs(project, stage, { label: 'Pekerja', href: `#/${divisionPrefix()}/projects/${project.id}/sub/${stage.id}/pekerja` }, { label: isEdit ? 'Ubah' : 'Tugaskan Pekerja' })}
       icon="👷"
       title={isEdit ? `Ubah ${form.fullName || 'Pekerja'}` : 'Tugaskan Pekerja'}
@@ -145,6 +160,7 @@ export default function WorkerFormPage({ project, stage, workerId, onCancel, onS
           <p>Upah melekat pada penugasan, jadi orang yang sama boleh beda upah di tahapan lain.</p>
           <p>Untuk mengeluarkan pekerja, isi tanggal <b>Selesai</b> — riwayat log hariannya tetap tersimpan.</p>
           <p>NIK boleh kosong untuk pekerja harian — lebih baik kosong daripada dikarang.</p>
+          <p><b>Rekening</b> tampil di klaim upah sebagai acuan transfer bagi Lapangan &amp; Finance.</p>
         </InfoCard>
       )}
     >
@@ -174,6 +190,19 @@ export default function WorkerFormPage({ project, stage, workerId, onCancel, onS
         </Field>
         <Field label="Mulai Bekerja dengan SSB" htmlFor="joinedAt" error={errors.joinedAt} hint="Untuk menghitung lama kerja.">
           <input id="joinedAt" name="joinedAt" type="date" value={form.joinedAt} max={todayIso()} onChange={update} className="input-control text-sm" />
+        </Field>
+      </div>
+
+      <SectionDivider>Rekening Upah (acuan transfer)</SectionDivider>
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <Field label="Bank" htmlFor="bankName" error={errors.bankName}>
+          <input id="bankName" name="bankName" value={form.bankName} onChange={update} maxLength={100} className="input-control text-sm" placeholder="Contoh: BRI" />
+        </Field>
+        <Field label="No. Rekening" htmlFor="accountNumber" error={errors.accountNumber}>
+          <input id="accountNumber" name="accountNumber" value={form.accountNumber} onChange={update} inputMode="numeric" maxLength={50} className="input-control font-mono text-sm" placeholder="Opsional" />
+        </Field>
+        <Field label="Atas Nama" htmlFor="accountName" error={errors.accountName} hint="Kosongkan bila sama dengan nama pekerja.">
+          <input id="accountName" name="accountName" value={form.accountName} onChange={update} maxLength={150} className="input-control text-sm" placeholder={form.fullName || 'Nama pemilik rekening'} />
         </Field>
       </div>
 

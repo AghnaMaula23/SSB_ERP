@@ -6,6 +6,8 @@ import { cancelStockMovement, getStageStock, listStageMovements, listStageReceip
 import { actorName, formatDate, formatNumber, stageCrumbs, todayIso } from '../utils/projectFormat.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
 import { MOVEMENT_TYPES } from '../utils/stockFormat.js';
+import { isPendingApproval } from '../../../../services/api.js';
+import { changeNeedsApproval } from '../../../../services/permissions.js';
 
 const HISTORY_TABS = [
   { value: '', label: 'Semua' },
@@ -96,6 +98,11 @@ export default function InventoryPage({ project, stage, canRecord, initialNotice
       await cancelStockMovement(row.movementId, reason);
       setNotice({ tone: 'success', text: `Mutasi ${row.material} dibatalkan.` });
     } catch (error) {
+      if (isPendingApproval(error)) {
+        setNotice({ tone: 'warning', text: error.message });
+        setCancellingKey(null);
+        return;
+      }
       // Selain 409 (sudah dibatalkan / stok jadi minus) tampil di bawah isian alasan.
       if (error.status !== 409) throw error;
       setNotice({ tone: 'error', text: error.message });
@@ -217,7 +224,9 @@ export default function InventoryPage({ project, stage, canRecord, initialNotice
                 <tr><td colSpan={7} className="py-10 text-center text-sm text-slate-500">Belum ada riwayat.</td></tr>
               ) : history.map((row) => {
                 const badge = KIND_BADGE[row.kind];
-                const canCancel = row.movementId && !row.isCancelled && row.by?.id === userId;
+                // Admin boleh MENGAJUKAN pembatalan mutasi siapa pun; backend hanya menerapkannya
+                // bila yang menyetujui adalah pencatat mutasinya sendiri.
+                const canCancel = row.movementId && !row.isCancelled && (row.by?.id === userId || changeNeedsApproval());
                 return (
                   <Fragment key={row.key}>
                     <tr className={row.isCancelled ? 'bg-slate-50 opacity-60' : ''}>

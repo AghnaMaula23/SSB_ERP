@@ -6,6 +6,7 @@ import { cancelRentalUnitRequest, changeRentalProjectStatus } from '../services/
 import { changeDemoRentalStatus } from '../services/rentalDemoService.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
 import UnitTimesheet from '../components/UnitTimesheet.jsx';
+import { isPendingApproval } from '../../../../services/api.js';
 
 const STATUS_ACTIONS = {
   active: { label: '▶ Mulai Operasional', className: 'btn btn-primary text-xs', confirm: 'Mulai operasional kontrak rental ini?' },
@@ -62,7 +63,7 @@ export default function RentalDetailPage({ project, projects, unitsEntry, select
       await action();
       setNotice({ tone: 'success', text: successText });
     } catch (error) {
-      setNotice({ tone: 'error', text: error.message });
+      setNotice({ tone: isPendingApproval(error) ? 'warning' : 'error', text: error.message });
     } finally {
       setBusy(false);
     }

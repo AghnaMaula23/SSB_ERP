@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Breadcrumb, GuardedLink, MetricCard, Notice, PageHeader } from '../components/ProjectUi.jsx';
 import { listAllocations, listItemWorkhours, voidWorkhourLog } from '../services/projectService.js';
-import { hasPermission } from '../../../../services/permissions.js';
+import { canChange } from '../../../../services/permissions.js';
 import { actorName, formatDate, formatNumber, formatTime, stageCrumbs, subProjectTypeLabel, todayIso } from '../utils/projectFormat.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
 import { downloadCsv } from '../../../../utils/csv.js';
+import { isPendingApproval } from '../../../../services/api.js';
 
 const monthRange = (month) => {
   const [year, monthIndex] = month.split('-').map(Number);
@@ -26,7 +27,7 @@ export default function TimesheetPage({ project, stage, canRecord, initialNotice
   const [reloadKey, setReloadKey] = useState(0);
   const [actionError, setActionError] = useState('');
   const requestKey = `${stage.id}|${month}|${reloadKey}`;
-  const canVoid = hasPermission('workhour:update') && stage.status === 'active';
+  const canVoid = canChange('workhour:update') && stage.status === 'active';
   const loading = state.key !== requestKey;
 
   useEffect(() => {
@@ -61,7 +62,8 @@ export default function TimesheetPage({ project, stage, canRecord, initialNotice
       setNotice(`Jam kerja ${log.assetCode} tanggal ${formatDate(log.workDate)} dibatalkan. Catat ulang bila perlu.`);
       setReloadKey((key) => key + 1);
     } catch (error) {
-      setActionError(error.message);
+      if (isPendingApproval(error)) setNotice(error.message);
+      else setActionError(error.message);
     }
   };
 

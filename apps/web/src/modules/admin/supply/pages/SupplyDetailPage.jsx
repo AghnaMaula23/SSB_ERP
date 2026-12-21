@@ -6,8 +6,10 @@ import { changeSupplyProjectStatus } from '../services/supplyService.js';
 import { changeDemoSupplyStatus } from '../services/demoSupplyService.js';
 import { getDeliveryNoteUrl, listProjectDeliveries } from '../services/deliveryService.js';
 import { divisionPrefix } from '../../utils/divisionRoute.js';
+import SupplyContractPanel from '../components/SupplyContractPanel.jsx';
 import { hasPermission } from '../../../../services/permissions.js';
 import { downloadCsv } from '../../../../utils/csv.js';
+import { isPendingApproval } from '../../../../services/api.js';
 
 const COLUMN_PREF_KEY = 'admin-supply-columns';
 // Kolom pelengkap disembunyikan sampai user memilih sendiri lewat menu Columns,
@@ -128,7 +130,7 @@ export default function SupplyDetailPage({ project, projects, permissions, initi
       onProjectChanged(updated);
       setNotice({ tone: 'success', text: `Status kontrak kini "${SUPPLY_STATUS[status].label}".` });
     } catch (error) {
-      setNotice({ tone: 'error', text: error.message });
+      setNotice({ tone: isPendingApproval(error) ? 'warning' : 'error', text: error.message });
     } finally {
       setBusy(false);
     }
@@ -143,7 +145,7 @@ export default function SupplyDetailPage({ project, projects, permissions, initi
       if (tab) { tab.opener = null; tab.location.href = url; } else { window.location.assign(url); }
     } catch (error) {
       tab?.close();
-      setNotice({ tone: 'error', text: `Surat jalan ${row.deliveryNoteNo} tidak bisa dibuka: ${error.message}` });
+      setNotice({ tone: 'error', text: `File ${row.deliveryNoteNo} tidak bisa dibuka: ${error.message}` });
     }
   };
 
@@ -242,6 +244,8 @@ export default function SupplyDetailPage({ project, projects, permissions, initi
           <p className="mt-1.5 text-xs leading-relaxed text-amber-800">Ritase & surat jalan dicatat Divisi Lapangan. Volume mengikuti satuan jenis material masing-masing.</p>
         </div>
       </div>
+
+      <SupplyContractPanel project={project} deliveries={rows} loading={loading} onOpenLetter={(letter) => openNote({ fileId: letter.fileId, deliveryNoteNo: letter.originalName })} />
 
       <section className="card-panel mb-4 p-4" aria-label="Filter ritase">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_12rem_9.5rem_9.5rem_auto] lg:items-end">
