@@ -1063,7 +1063,7 @@ model ExternalSupplyProjectItem {
   project      ExternalSupplyProject @relation(fields: [externalSupplyProjectId], references: [id], onDelete: Cascade)
   materialType MaterialType          @relation(fields: [materialTypeId], references: [id], onDelete: Restrict)
 
-  @@unique([externalSupplyProjectId, materialTypeId])
+  @@unique([externalSupplyProjectId, materialTypeId], map: "external_supply_project_items_external_supply_project_id_mat_ke")
   @@index([materialTypeId])
   @@map("external_supply_project_items")
 }
@@ -3123,7 +3123,7 @@ model ProjectChangeRequest {
   updatedAt               DateTime  @updatedAt @map("updated_at")
 
   requestedByUser User  @relation("ProjectChangeRequestedBy", fields: [requestedBy], references: [id])
-  decidedByUser   User? @relation("ProjectChangeDecidedBy", fields: [decidedBy], references: [id])
+  decidedByUser   User? @relation("ProjectChangeDecidedBy", fields: [decidedBy], references: [id], onDelete: Restrict)
 
   @@index([status, requestedAt])
   @@index([requestedBy])
