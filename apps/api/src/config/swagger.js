@@ -2924,7 +2924,7 @@ const swaggerSpec = {
     '/journal-entries': {
       get: {
         tags: ['Journal Entries'], summary: 'Daftar jurnal',
-        description: 'Permission: journal:read. Tiap baris: kode JRN-, `journalDate`, `description`, `source { type, id, code, detailPath }`, `totalAmount` (Σ debit), `isReversal`, `reversedBy` (kode jurnal balik atau null), konteks project. Semua jurnal sah sejak dibuat (tanpa draf/post, F2).',
+        description: 'Permission: journal:read. Tiap baris: kode JRN-, `journalDate`, `description`, `source { type, id, code, detailPath }`, `totalAmount` (Σ debit), `isReversal`, `reversedBy` (kode jurnal balik atau null), konteks project. `meta.summary` (atas SELURUH jurnal yang cocok filter, bukan hanya halaman ini): `journalCount`, `totalAmount` (bruto: Σ debit semua jurnal termasuk pasangan pembalikan — sama dengan kaki tabel), `activeAmount` (bersih: hanya jurnal aktif, bukan jurnal balik dan belum dibalik), `activeCount`, `reversedCount` (jurnal yang sudah dibalik), `reversalCount` (jurnal balik). Semua jurnal sah sejak dibuat (tanpa draf/post, F2).',
         parameters: [{ $ref: '#/components/parameters/PageParam' }, { $ref: '#/components/parameters/LimitParam' }, { $ref: '#/components/parameters/SearchParam' },
           { in: 'query', name: 'startDate', schema: { type: 'string', format: 'date' } },
           { in: 'query', name: 'endDate', schema: { type: 'string', format: 'date' } },

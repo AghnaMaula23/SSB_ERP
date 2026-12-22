@@ -1065,3 +1065,11 @@ pengiriman bertahap. `unitPrice` item kontrak supply = harga jual di PO **per ko
 - Kontrak tanpa item / item tanpa harga: bebas seperti sebelumnya.
 - Form kontrak supply: label `unitPrice` sebaiknya "Harga satuan di PO klien" — angka ini kini dipakai tagihan.
 
+## E44. Ringkasan Daftar Jurnal: tampilkan nilai bersih (22 Desember 2026)
+
+`GET /api/journal-entries` → `meta.summary` kini punya `activeAmount` (Σ debit jurnal AKTIF saja: bukan jurnal balik
+dan belum dibalik = efek nyata ke buku). `totalAmount` tetap bruto (termasuk pasangan pembalikan) supaya tetap sama
+dengan total kaki tabel. Saran di `GeneralLedgerPage.jsx`: kartu "Total Nilai Jurnal" menampilkan `activeAmount`
+dengan keterangan "jurnal aktif", dan bruto `totalAmount` cukup di kaki tabel. Tanpa ini, jurnal Rp1 jt yang di-void
+tampil sebagai Rp2 jt di kartu ringkasan.
+
