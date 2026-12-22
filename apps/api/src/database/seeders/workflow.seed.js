@@ -523,8 +523,16 @@ async function seedFolders(ctx, admin) {
     ['construction', ctx.project.id, 'Dokumentasi Lapangan', ctx.stage.id],
     ...(ctx.supply ? [['supply', ctx.supply.id, 'Kontrak & PO Klien', null]] : []),
   ];
+  const FK = { construction: 'constructionProjectId', supply: 'externalSupplyProjectId' };
   let added = 0;
   for (const [kind, projectId, name, subProjectId] of folders) {
+    // Cek dulu supaya seed ulang tidak memicu unique violation yang dicetak log Prisma
+    // (sama dengan kunci unik folder: project, tahapan, nama tanpa beda huruf besar)
+    const exists = await prisma.projectFileFolder.findFirst({
+      where: { [FK[kind]]: projectId, subProjectId: subProjectId ?? null, name: { equals: name, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (exists) continue;
     try {
       await projectFileSvc.createFolder(kind, projectId, { name, subProjectId }, admin.id);
       added += 1;
