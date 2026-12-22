@@ -50,6 +50,10 @@ model User {
   projectChangesRequested ProjectChangeRequest[] @relation("ProjectChangeRequestedBy")
   projectChangesDecided   ProjectChangeRequest[] @relation("ProjectChangeDecidedBy")
 
+  stageAccessRequested SubProjectAccessGrant[] @relation("StageAccessRequestedBy")
+  stageAccessDecided   SubProjectAccessGrant[] @relation("StageAccessDecidedBy")
+  stageAccessRevoked   SubProjectAccessGrant[] @relation("StageAccessRevokedBy")
+
   allocationsAllocated SubProjectEquipmentAllocation[] @relation("AllocationAllocatedBy")
   allocationsReceived  SubProjectEquipmentAllocation[] @relation("AllocationReceivedBy")
 
@@ -1123,6 +1127,7 @@ model SubProject {
   fieldRequests        FieldOperationalRequest[]
   fieldReports         FieldExpenseReport[]
   laborWageClaims      FieldLaborWageClaim[]
+  accessGrants         SubProjectAccessGrant[]
 
   fileFolders     ProjectFileFolder[]
   closingArchives ProjectClosingArchive[]
@@ -3089,8 +3094,10 @@ model FieldLaborWageClaimDeduction {
   @@map("field_labor_wage_claim_deductions")
 }
 
-/// Pengajuan perubahan data project oleh Admin yang menunggu persetujuan Divisi
-/// Lapangan (Approval Center Lapangan). Isi request disimpan apa adanya setelah
+/// TIDAK DIPAKAI LAGI (21 Des 2026) — digantikan sub_project_access_grants. Tabel
+/// & model dipertahankan sampai FE Rafi pindah ke /api/stage-access-grants; DROP
+/// TERTUNDA (backlog-fe). Riwayat: pengajuan perubahan data project oleh Admin yang
+/// menunggu persetujuan Divisi Lapangan (Approval Center Lapangan). Isi request disimpan apa adanya setelah
 /// lolos validator route, lalu DIJALANKAN ULANG lewat handler route yang sama saat
 /// disetujui — aturan bisnis tetap hidup di satu tempat (service modul sumber).
 /// Kolom project/tahapan hanya untuk filter & tampilan (tanpa FK: pengajuan tetap
@@ -3130,4 +3137,55 @@ model ProjectChangeRequest {
   @@index([constructionProjectId])
   @@index([subProjectId])
   @@map("project_change_requests")
+}
+
+// ============================================================
+// AKSES TAHAPAN ADMIN (21 Des 2026) — menggantikan project_change_requests.
+// Data lapangan milik Divisi Lapangan. Admin MENGAJUKAN akses ke satu tahapan; setelah
+// Lapangan menyetujui, Admin menulis LANGSUNG data lapangan tahapan itu (progress, log
+// tenaga kerja, jam kerja alat, mutasi stok) atas namanya sendiri. Akses berakhir saat
+// dicabut atau saat tahapan ditutup (completed/cancelled) — yang kedua DITURUNKAN dari
+// status tahapan, tidak disimpan.
+// ============================================================
+
+enum StageAccessStatus {
+  requested
+  approved
+  rejected
+  cancelled
+  revoked
+
+  @@map("stage_access_status")
+}
+
+model SubProjectAccessGrant {
+  id           Int               @id @default(autoincrement())
+  subProjectId Int               @map("sub_project_id")
+  userId       Int               @map("user_id")
+  status       StageAccessStatus @default(requested)
+  requestNotes String?           @map("request_notes") @db.Text
+  requestedAt  DateTime          @default(now()) @map("requested_at")
+
+  // Keputusan Lapangan (approve/reject) — reject wajib beralasan (CHECK)
+  decidedBy     Int?      @map("decided_by")
+  decidedAt     DateTime? @map("decided_at")
+  decisionNotes String?   @map("decision_notes") @db.Text
+
+  // Pencabutan oleh Lapangan atau dilepas sendiri oleh pemegangnya — alasan wajib (CHECK)
+  revokedBy    Int?      @map("revoked_by")
+  revokedAt    DateTime? @map("revoked_at")
+  revokeReason String?   @map("revoke_reason") @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  subProject    SubProject @relation(fields: [subProjectId], references: [id], onDelete: Restrict)
+  user          User       @relation("StageAccessRequestedBy", fields: [userId], references: [id], onDelete: Restrict)
+  decidedByUser User?      @relation("StageAccessDecidedBy", fields: [decidedBy], references: [id], onDelete: Restrict)
+  revokedByUser User?      @relation("StageAccessRevokedBy", fields: [revokedBy], references: [id], onDelete: Restrict)
+
+  // Satu pengajuan/akses hidup per (tahapan, user): partial unique index di migrasi
+  @@index([userId, status])
+  @@index([subProjectId, status])
+  @@map("sub_project_access_grants")
 }

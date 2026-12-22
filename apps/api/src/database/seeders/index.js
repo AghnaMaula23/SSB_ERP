@@ -165,11 +165,11 @@ const PERMISSIONS = [
   { module: 'cash-advance', action: 'read',    label: 'Lihat kasbon karyawan dan sisa utangnya' },
   { module: 'cash-advance', action: 'create',  label: 'Ajukan dan batalkan kasbon karyawan (Admin)' },
   { module: 'cash-advance', action: 'approve', label: 'Setujui/tolak/void kasbon (Finance) — menjurnal piutang karyawan' },
-  // Approval Center Lapangan: perubahan data project oleh Admin (header, tahapan, pekerja,
-  // progress, log tenaga kerja, jam kerja alat, stok material) menunggu persetujuan Lapangan
-  { module: 'project-change', action: 'read',    label: 'Lihat pengajuan perubahan data project' },
-  { module: 'project-change', action: 'request', label: 'Ajukan perubahan data project — ditulis setelah disetujui Lapangan (Admin)' },
-  { module: 'project-change', action: 'approve', label: 'Setujui/tolak pengajuan perubahan data project (Lapangan)' },
+  // Akses tahapan (21 Des 2026, menggantikan project-change:*): Admin mengajukan akses ke satu
+  // tahapan; setelah Lapangan setuju, Admin menulis langsung data lapangan tahapan itu
+  { module: 'stage-access', action: 'read',    label: 'Lihat pengajuan & akses tahapan' },
+  { module: 'stage-access', action: 'request', label: 'Ajukan/lepas akses ke data lapangan satu tahapan (Admin)' },
+  { module: 'stage-access', action: 'approve', label: 'Setujui/tolak/cabut akses tahapan (Lapangan)' },
 ];
 
 // Kategori kas Divisi Alat. Data master, bukan data demo — sistem tidak bisa
@@ -257,9 +257,9 @@ const ROLE_PERMISSIONS = {
     'employee:read', 'employee:create', 'employee:update',
     // Admin mengajukan kasbon karyawan — keputusan & pencairan milik Finance
     'cash-advance:read', 'cash-advance:create',
-    // Perubahan Admin di dalam project (termasuk data lapangan) DIAJUKAN, bukan langsung
-    // ditulis — dijalankan setelah Divisi Lapangan menyetujui (Approval Center Lapangan)
-    'project-change:read', 'project-change:request',
+    // Data lapangan tahapan (progress, log tenaga kerja, jam kerja, stok) hanya lewat akses
+    // tahapan yang disetujui Lapangan — dijaga stage-access.guard.js
+    'stage-access:read', 'stage-access:request',
   ],
   // Finance hanya menyentuh sisi persetujuan dana, bukan operasional alat
   // `cash:read` dipakai layar approval untuk menampilkan proyeksi saldo setelah
@@ -348,8 +348,8 @@ const ROLE_PERMISSIONS = {
     'field-cash:read', 'field-cash:create',
     // Lapangan mengajukan klaim upah, membayar pekerja, lalu mengunggah bukti
     'labor-claim:read', 'labor-claim:create',
-    // Lapangan memutuskan perubahan data project yang diajukan Admin
-    'project-change:read', 'project-change:approve'],
+    // Lapangan memutuskan akses tahapan yang diajukan Admin
+    'stage-access:read', 'stage-access:approve'],
 };
 
 async function main() {

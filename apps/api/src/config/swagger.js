@@ -224,6 +224,7 @@ const swaggerSpec = {
     { name: 'Files', description: 'Unduh lampiran lewat signed URL' },
     { name: 'Project Files', description: 'Berkas project: folder user, folder sistem baca-saja (lampiran modul + arsip penutupan XLSX), sampah 30 hari (L8)' },
     { name: 'Approval Center', description: 'Antrean baca-saja lintas modul (VIEW approval_queue). Aksi tetap di modul sumber' },
+    { name: 'Stage Access', description: 'Akses Admin ke data lapangan satu tahapan — diajukan Admin, diputuskan Lapangan (21 Des 2026, menggantikan project-change-requests)' },
     { name: 'Pekerja', description: 'Master pekerja (global) + penugasan per tahapan — docs/skema-tenaga-kerja-harian.md' },
     { name: 'Log Tenaga Kerja', description: 'Log pekerja harian per tahapan per tanggal, satu baris = satu orang, tanpa validasi (P1)' },
     { name: 'Income Records', description: 'Tagihan klien per tahapan konstruksi / kontrak rental / kontrak supply — docs/claude_knowledge/plan-divisi-finance.md F10–F18' },
@@ -2271,6 +2272,52 @@ const swaggerSpec = {
     // Approval Center = ANTREAN BACA-SAJA dari VIEW `approval_queue` (UNION ALL tabel sumber).
     // Tidak ada tabel approval_tasks, tidak ada endpoint aksi di sini: approve/reject/validate
     // tetap lewat endpoint modul sumbernya (lihat `actionEndpoints` di tiap baris).
+    '/stage-access-grants': {
+      get: {
+        tags: ['Stage Access'], summary: 'Daftar pengajuan & akses tahapan',
+        description: [
+          'Permission: stage-access:read. Pengaju (pemegang `stage-access:request` tanpa `approve`, yaitu Admin) hanya melihat miliknya; Lapangan & pembaca lain melihat semua.',
+          '',
+          '**Data lapangan milik Divisi Lapangan.** Admin mengajukan akses ke SATU tahapan; setelah disetujui, Admin menulis LANGSUNG (atas namanya sendiri) route berikut untuk tahapan itu: progress harian (create/update), log tenaga kerja (create/update/delete), jam kerja alat internal_project (create/void), mutasi stok material (create/cancel). Tanpa akses: 403 "Butuh akses ke tahapan ini".',
+          '',
+          'Header/kontrak/status project & tahapan, master pekerja, dan penugasan pekerja TIDAK butuh akses (ranah Admin). Jam kerja rental & manual tidak punya tahapan, jadi akses tidak berlaku di sana.',
+          '',
+          '`isActive` DITURUNKAN: `approved` DAN tahapan belum completed/cancelled — penutupan tahapan mengakhiri akses tanpa mengubah barisnya.',
+          '',
+          'Antrean Lapangan: `?status=requested` (terlama dulu). Tidak masuk VIEW `approval_queue` (itu khusus tahap Admin/Finance).',
+        ].join('\n'),
+        parameters: [
+          { in: 'query', name: 'status', schema: { type: 'string', enum: ['requested', 'approved', 'rejected', 'cancelled', 'revoked'] } },
+          { in: 'query', name: 'subProjectId', schema: { type: 'integer' } },
+          { in: 'query', name: 'constructionProjectId', schema: { type: 'integer' } },
+          { in: 'query', name: 'mine', schema: { type: 'string', enum: ['true', 'false'] } },
+          { in: 'query', name: 'page', schema: { type: 'integer', default: 1 } },
+          { in: 'query', name: 'limit', schema: { type: 'integer', default: 20, maximum: 100 } },
+        ],
+        responses: { 200: { description: 'Paginated: id, subProjectId, subProject (id, subProjectType, status, constructionProject), status, isActive, requestedBy, requestedAt, requestNotes, decidedBy, decidedAt, decisionNotes, revokedBy, revokedAt, revokeReason' } },
+      },
+      post: {
+        tags: ['Stage Access'], summary: 'Ajukan akses ke data lapangan satu tahapan (Admin)',
+        description: 'Permission: stage-access:request. Tahapan wajib belum completed/cancelled (409). Satu pengajuan/akses hidup (requested/approved) per tahapan per user — dobel 409. `status` & kolom keputusan dikelola sistem (400 kalau dikirim).',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['subProjectId'], properties: { subProjectId: { type: 'integer' }, notes: { type: 'string', maxLength: 2000 } } } } } },
+        responses: { 201: { description: 'Pengajuan `requested`' }, 404: { description: 'Tahapan tidak ditemukan' }, 409: { description: 'Tahapan ditutup / sudah ada pengajuan atau akses hidup' } },
+      },
+    },
+    '/stage-access-grants/{id}': {
+      get: { tags: ['Stage Access'], summary: 'Detail pengajuan akses', description: 'Permission: stage-access:read. Admin hanya miliknya sendiri (lainnya 404).', parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'OK' }, 404: { description: 'Tidak ditemukan' } } },
+    },
+    '/stage-access-grants/{id}/approve': {
+      put: { tags: ['Stage Access'], summary: 'Setujui akses (Lapangan)', description: 'Permission: stage-access:approve. Hanya `requested`; pengaju tidak boleh memutuskan sendiri (403); tahapan wajib masih terbuka (409). Semua user Lapangan boleh memutuskan (tidak ada penugasan user ke project).', parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { notes: { type: 'string' } } } } } }, responses: { 200: { description: '`approved`' }, 409: { description: 'Sudah diputuskan / tahapan ditutup' } } },
+    },
+    '/stage-access-grants/{id}/reject': {
+      put: { tags: ['Stage Access'], summary: 'Tolak akses (Lapangan)', description: 'Permission: stage-access:approve. Hanya `requested`; alasan wajib (juga dijaga CHECK).', parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['notes'], properties: { notes: { type: 'string' } } } } } }, responses: { 200: { description: '`rejected`' }, 400: { description: 'Alasan kosong' }, 409: { description: 'Sudah diputuskan' } } },
+    },
+    '/stage-access-grants/{id}/cancel': {
+      put: { tags: ['Stage Access'], summary: 'Batalkan pengajuan sendiri (Admin)', description: 'Permission: stage-access:request. Hanya pengaju, hanya selama `requested`.', parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: '`cancelled`' }, 404: { description: 'Bukan milik Anda / tidak ada' }, 409: { description: 'Sudah diputuskan' } } },
+    },
+    '/stage-access-grants/{id}/revoke': {
+      put: { tags: ['Stage Access'], summary: 'Cabut akses (Lapangan) atau lepas akses sendiri (Admin)', description: 'Permission: stage-access:approve ATAU pemegang akses itu sendiri. Hanya `approved`; alasan wajib (CHECK). Akses berhenti seketika.', parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } } } } }, responses: { 200: { description: '`revoked`' }, 400: { description: 'Alasan kosong' }, 409: { description: 'Bukan akses yang sedang disetujui' } } },
+    },
     '/approval-queue': {
       get: {
         tags: ['Approval Center'], summary: 'Antrean dokumen yang menunggu aksi user login',

@@ -1011,3 +1011,23 @@ Lanjutan E38 (plan Finance F35). Perubahan kontrak:
   respons bukti. `paidAmount` boleh 0 hanya bila `netAmount` 0.
 - Tampilkan di layar klaim upah (Lapangan/Admin/Finance) baris potongan kasbon per pekerja supaya mandor tahu yang
   diserahkan ke tiap orang.
+
+## E40. Akses tahapan Admin menggantikan "Pengajuan ke Lapangan" (21 Desember 2026)
+
+Keputusan: `docs/keputusan-desain-approval-lapangan.md` bagian A. **Endpoint lama
+`/api/project-change-requests` dan jawaban 202 `meta.pendingApproval` DIHAPUS** — layar
+`ChangeRequest*Page.jsx` dan `PendingChangeToast.jsx` perlu diganti.
+- Admin kini menulis **langsung** (200/201, bukan 202): ubah header/status project, tambah/ubah/status
+  tahapan, master pekerja, penugasan pekerja.
+- Data lapangan per tahapan (progress, log tenaga kerja, jam kerja alat internal_project, mutasi stok)
+  untuk Admin: 403 `Butuh akses ke tahapan ini dari Divisi Lapangan` kalau belum punya akses. Tampilkan
+  tombol "Ajukan akses" (`POST /api/stage-access-grants { subProjectId, notes }`) dan sembunyikan/nonaktifkan
+  tombol input selama belum ada akses aktif. Cek akses: `GET /api/stage-access-grants?mine=true&subProjectId=..`
+  → ada baris `isActive: true`.
+- Lapangan: tab Approval Center "Akses Tahapan" = `GET /api/stage-access-grants?status=requested`
+  (terlama dulu); aksi `PUT /:id/approve` (notes opsional), `PUT /:id/reject` (notes WAJIB),
+  `PUT /:id/revoke` (reason WAJIB) di daftar akses `status=approved`.
+- Admin: daftar pengajuan sendiri, `PUT /:id/cancel` saat `requested`, `PUT /:id/revoke` untuk melepas akses.
+- Badge "akses berakhir" bila `status=approved` tapi `isActive=false` (tahapan sudah ditutup).
+- Setelah FE pindah: kabari BE untuk DROP tabel `project_change_requests` + permission `project-change:*`.
+
