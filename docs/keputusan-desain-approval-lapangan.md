@@ -22,7 +22,7 @@ Admin seperti biasa (validator boleh orang yang sama — diterima sadar).
 | A1 Cakupan | Per **tahapan** |
 | A2 Masa berlaku | Sampai **dicabut** Lapangan (atau dilepas Admin) **atau tahapan ditutup** — yang kedua diturunkan dari status tahapan (`isActive`), tidak disimpan |
 | A3 Isi akses | Progress (create/update), log tenaga kerja (create/update/delete), jam kerja alat internal_project (create/void), mutasi stok (create/cancel) |
-| A4 Tanpa akses | Header/kontrak/status project & tahapan, master pekerja, penugasan pekerja (Admin memegang `worker:*` sejak sebelum 7 Des), lampiran supply. Jam kerja rental/manual tidak punya tahapan → akses tidak berlaku |
+| A4 Tanpa akses | Header/kontrak/status project & tahapan, master pekerja, penugasan pekerja (Admin memegang `worker:*` sejak sebelum 7 Des), lampiran supply. Jam kerja rental/manual tidak punya tahapan → akses tidak berlaku. **Timesheet rental external dicatat Admin** (22 Des 2026) lewat permission sempit `rental-workhour:create` (route rental-sheet + batal log `external_rental`), bukan `workhour:create` |
 | A5 Penyetuju | **Semua** user Lapangan (`stage-access:approve`) — sistem tidak punya penugasan user ke project (`field_pic_id` dibuang 16 Okt 2026). Pengaju tidak boleh memutuskan sendiri |
 
 **Mekanisme:** `authorizeStage(permission, stageOf.x)` (`stage-access.guard.js`) menggantikan

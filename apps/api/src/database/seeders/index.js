@@ -173,6 +173,8 @@ const PERMISSIONS = [
   // Rekening pekerja harian = data Finance (21 Des 2026, pola F29): tidak tampil ke role lain
   { module: 'worker-bank',  action: 'read',   label: 'Lihat rekening pekerja harian (Finance)' },
   { module: 'worker-bank',  action: 'update', label: 'Isi/ubah rekening pekerja harian (Finance)' },
+  // Timesheet rental EXTERNAL oleh Admin (22 Des 2026) — sempit: hanya rental-sheet & batal log rental
+  { module: 'rental-workhour', action: 'create', label: 'Catat & batalkan timesheet unit rental external (Admin)' },
 ];
 
 // Kategori kas Divisi Alat. Data master, bukan data demo — sistem tidak bisa
@@ -263,6 +265,8 @@ const ROLE_PERMISSIONS = {
     // Data lapangan tahapan (progress, log tenaga kerja, jam kerja, stok) hanya lewat akses
     // tahapan yang disetujui Lapangan — dijaga stage-access.guard.js
     'stage-access:read', 'stage-access:request',
+    // Timesheet rental external dicatat Admin (kontrak sewa milik Admin); jam kerja tahapan tetap lewat akses
+    'rental-workhour:create',
   ],
   // Finance hanya menyentuh sisi persetujuan dana, bukan operasional alat
   // `cash:read` dipakai layar approval untuk menampilkan proyeksi saldo setelah

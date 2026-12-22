@@ -1155,7 +1155,7 @@ const swaggerSpec = {
     '/equipment/workhour-logs/rental-sheet': {
       post: {
         tags: ['Workhour Logs'], summary: 'Catat timesheet rental satu unit satu tanggal (1–3 sesi)',
-        description: 'Permission: workhour:create. Semua sesi masuk dalam SATU transaksi — satu gagal, semua batal (menggantikan beberapa POST terpisah). `totalWorkhour` per sesi DIHITUNG SISTEM dari `stoppedAt − startedAt − pausedDurationMinutes`; mengirimnya ditolak 400. Sesi dikirim apa adanya seperti dipilih di form (tidak ditebak dari jam). Aturan konteks sama dengan POST /equipment/workhour-logs untuk external_rental.',
+        description: 'Permission: workhour:create ATAU rental-workhour:create (Admin — timesheet rental external dicatat Admin sejak 22 Des 2026; permission ini TIDAK membuka jam kerja tahapan). Semua sesi masuk dalam SATU transaksi — satu gagal, semua batal (menggantikan beberapa POST terpisah). `totalWorkhour` per sesi DIHITUNG SISTEM dari `stoppedAt − startedAt − pausedDurationMinutes`; mengirimnya ditolak 400. Sesi dikirim apa adanya seperti dipilih di form (tidak ditebak dari jam). Aturan konteks sama dengan POST /equipment/workhour-logs untuk external_rental.',
         requestBody: { required: true, content: { 'application/json': { schema: {
           type: 'object', required: ['equipmentPoolItemId', 'workDate', 'sessions'],
           properties: {
@@ -1187,7 +1187,7 @@ const swaggerSpec = {
     '/equipment/workhour-logs/{id}/void': {
       put: {
         tags: ['Workhour Logs'], summary: 'Batalkan log jam kerja yang salah input',
-        description: 'Permission: workhour:update (Lapangan, Divisi Alat). Log tidak pernah diubah atau dihapus: koreksi = batalkan lalu catat ulang. Dalam satu transaksi: log ditandai `isVoided` (+ alasan, siapa, kapan), `total_workhour` alat dikurangi, dan counter servis dikurangi HANYA pada setting aktif yang mulai menghitung sebelum log itu dibuat (`counterStartedAt`) — jam yang sudah "terhapus" oleh servis tidak dikurangi dua kali. Ditolak 409 kalau tahapan/kontrak rental pemilik log sudah ditutup, atau (sejak modul Income, 16 Nov 2026) log ada di income record aktif atau klaim pendapatan alat aktif/approved. `manual_adjustment` selalu bisa dibatalkan.',
+        description: 'Permission: workhour:update (Lapangan, Divisi Alat); Admin dengan akses tahapan untuk log internal_project tahapan itu; Admin (`rental-workhour:create`) untuk log external_rental. Log yang sudah ditagih tetap ditolak. Log tidak pernah diubah atau dihapus: koreksi = batalkan lalu catat ulang. Dalam satu transaksi: log ditandai `isVoided` (+ alasan, siapa, kapan), `total_workhour` alat dikurangi, dan counter servis dikurangi HANYA pada setting aktif yang mulai menghitung sebelum log itu dibuat (`counterStartedAt`) — jam yang sudah "terhapus" oleh servis tidak dikurangi dua kali. Ditolak 409 kalau tahapan/kontrak rental pemilik log sudah ditutup, atau (sejak modul Income, 16 Nov 2026) log ada di income record aktif atau klaim pendapatan alat aktif/approved. `manual_adjustment` selalu bisa dibatalkan.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
         requestBody: { required: true, content: { 'application/json': { schema: {
           type: 'object', required: ['reason'], properties: { reason: { type: 'string', example: 'Salah ketik jam selesai' } }

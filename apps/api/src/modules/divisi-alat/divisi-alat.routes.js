@@ -6,6 +6,27 @@ const damage = require('./damage.controller.js');
 const validate = require('../../middleware/validate.js');
 const { authenticate, authorize } = require('../../middleware/auth.js');
 const { authorizeStage, stageOf } = require('../stage-access/stage-access.guard.js');
+const prisma = require('../../config/database.js');
+
+// Timesheet rental EXTERNAL dicatat Admin (keputusan 22 Des 2026) lewat permission sempit
+// rental-workhour:create — BUKAN workhour:create, supaya jam kerja tahapan konstruksi tetap
+// hanya lewat akses tahapan. Pemegangnya juga boleh membatalkan log rental (salah input);
+// log yang sudah ditagih tetap ditolak service (assertWorkhourLogUnbilled).
+const RENTAL_WORKHOUR = 'rental-workhour:create';
+const voidByStage = authorizeStage('workhour:update', stageOf.workhourLog);
+const authorizeWorkhourVoid = async (req, res, next) => {
+  const perms = req.user?.permissions ?? [];
+  if (perms.includes(RENTAL_WORKHOUR) && !perms.includes('workhour:update')) {
+    try {
+      const id = Number(req.params.id);
+      const log = Number.isInteger(id) && id > 0
+        ? await prisma.equipmentWorkhourLog.findUnique({ where: { id }, select: { sourceType: true } })
+        : null;
+      if (log?.sourceType === 'external_rental') return next();
+    } catch (err) { return next(err); }
+  }
+  return voidByStage(req, res, next);
+};
 
 const router = Router();
 
@@ -182,7 +203,7 @@ router.post('/workhour-logs',
 // Timesheet rental satu unit satu tanggal: semua sesi masuk dalam satu transaksi.
 // totalWorkhour dihitung sistem dari jam mulai/selesai dikurangi jeda.
 router.post('/workhour-logs/rental-sheet',
-  authorize('workhour:create'),
+  authorize('workhour:create', RENTAL_WORKHOUR),
   validate([
     body('equipmentPoolItemId').isInt({ min: 1 }).withMessage('equipmentPoolItemId wajib diisi').toInt(),
     body('workDate').notEmpty().withMessage('Tanggal kerja wajib diisi')
@@ -203,7 +224,7 @@ router.post('/workhour-logs/rental-sheet',
 
 // Log tidak pernah diubah: salah input dibatalkan, lalu dicatat ulang
 router.put('/workhour-logs/:id/void',
-  authorizeStage('workhour:update', stageOf.workhourLog),
+  authorizeWorkhourVoid,
   validate([
     idParam,
     body('reason').trim().notEmpty().withMessage('Alasan pembatalan wajib diisi'),
