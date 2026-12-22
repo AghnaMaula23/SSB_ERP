@@ -1,5 +1,48 @@
 # Keputusan Desain — Approval Center Lapangan
 
+> **DIGANTI 21 Desember 2026 — lihat bagian A di bawah.** Bagian L1–L… sesudahnya adalah
+> rancangan 7 Des (pengajuan per perubahan + jalankan ulang handler) yang tidak dipakai lagi;
+> disimpan sebagai riwayat. Tabel `project_change_requests` masih ada di DB sampai FE pindah
+> (DROP tertunda, backlog-fe E40).
+
+## A. Akses tahapan Admin (berlaku sejak 21 Des 2026)
+
+Kode `apps/api/src/modules/stage-access/`, endpoint `/api/stage-access-grants`, migrasi
+`20261221100000_sub_project_access_grants`.
+
+**Model bisnis (keputusan pemilik):** Admin membuat project dan mengelola header, kontrak, dan
+status project/tahapan **langsung**. Data lapangan (progress, log tenaga kerja, jam kerja alat,
+mutasi stok) milik Divisi Lapangan. Admin boleh **meminta akses ke satu tahapan**; setelah
+Lapangan menyetujui, Admin menginput data lapangan tahapan itu **langsung, atas namanya
+sendiri**, menggantikan Lapangan. Alur validasi tetap: progress yang diinput Admin tetap divalidasi
+Admin seperti biasa (validator boleh orang yang sama — diterima sadar).
+
+| Keputusan | Pilihan |
+|---|---|
+| A1 Cakupan | Per **tahapan** |
+| A2 Masa berlaku | Sampai **dicabut** Lapangan (atau dilepas Admin) **atau tahapan ditutup** — yang kedua diturunkan dari status tahapan (`isActive`), tidak disimpan |
+| A3 Isi akses | Progress (create/update), log tenaga kerja (create/update/delete), jam kerja alat internal_project (create/void), mutasi stok (create/cancel) |
+| A4 Tanpa akses | Header/kontrak/status project & tahapan, master pekerja, penugasan pekerja (Admin memegang `worker:*` sejak sebelum 7 Des), lampiran supply. Jam kerja rental/manual tidak punya tahapan → akses tidak berlaku. **Timesheet rental external dicatat Admin** (22 Des 2026) lewat permission sempit `rental-workhour:create` (route rental-sheet + batal log `external_rental`), bukan `workhour:create` |
+| A5 Penyetuju | **Semua** user Lapangan (`stage-access:approve`) — sistem tidak punya penugasan user ke project (`field_pic_id` dibuang 16 Okt 2026). Pengaju tidak boleh memutuskan sendiri |
+
+**Mekanisme:** `authorizeStage(permission, stageOf.x)` (`stage-access.guard.js`) menggantikan
+`authorize` di route data lapangan. Pemegang permission aslinya lolos seperti biasa; pemegang
+`stage-access:request` lolos hanya dengan akses aktif ke tahapan yang disentuh request (dibaca dari
+param/body/baris lama). Tidak ada penyimpanan request dan tidak ada replay, jadi temuan review
+9bfb06c hilang dengan sendirinya: eskalasi hak akses (replay tanpa `authorize`), approval tidak
+atomik, dan pelaku tercatat = penyetuju.
+
+**Status:** `requested → approved | rejected | cancelled`, `approved → revoked`. Satu pengajuan/akses
+hidup per (tahapan, user) — partial unique `sub_project_access_grants_live_key`. CHECK: keputusan
+lengkap, tolak & cabut wajib beralasan. Pengajuan & persetujuan mengunci baris `sub_projects` FOR
+SHARE (penutupan tahapan memakai FOR UPDATE), jadi tidak lahir akses di tahapan yang baru ditutup.
+Pengajuan yang masih `requested` TIDAK menahan penutupan tahapan.
+
+**Konsekuensi yang diterima:** aturan service yang sudah ada tetap berlaku untuk Admin, mis. mutasi
+stok hanya bisa dibatalkan pencatatnya sendiri.
+
+---
+
 Dibangun 7 Desember 2026 (migrasi `20261207090000_project_change_requests`, kode
 `apps/api/src/modules/project-change/`, FE `lapangan/pages/ChangeRequest*Page.jsx`).
 

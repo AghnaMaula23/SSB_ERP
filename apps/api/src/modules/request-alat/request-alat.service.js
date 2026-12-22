@@ -429,8 +429,6 @@ const equipmentReview = async (id, { items: decisions, notes, equipmentPoolId },
             equipmentPoolId: pool.id,
             equipmentRequestItemId: item.id,
             equipmentTypeId: item.equipmentTypeId,
-            requestedQuantity: 1,
-            approvedQuantity: 1,
             status: 'available',
           }))),
       });

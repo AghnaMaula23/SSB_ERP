@@ -132,7 +132,7 @@ const swaggerSpec = {
         type: 'object',
         description: 'Satu baris antrean Approval Center. Ringkasan untuk list — detail & aksi selalu lewat endpoint modul sumber.',
         properties: {
-          sourceType: { type: 'string', enum: ['purchase_request', 'material_request', 'equipment_request', 'progress_log', 'field_operational_request', 'field_expense_report', 'labor_wage_claim', 'labor_payment_proof', 'income_record', 'equipment_income_claim'] },
+          sourceType: { type: 'string', enum: ['purchase_request', 'material_request', 'equipment_request', 'progress_log', 'field_operational_request', 'field_expense_report', 'labor_wage_claim', 'labor_payment_proof', 'income_record', 'equipment_income_claim', 'cash_advance'] },
           sourceId: { type: 'integer', example: 12 },
           stage: { type: 'string', enum: ['admin', 'finance'] },
           referenceCode: { type: 'string', nullable: true, example: 'MRQ-000012', description: 'Kode dokumen. `null` untuk progress_log (tidak bernomor)' },
@@ -224,6 +224,7 @@ const swaggerSpec = {
     { name: 'Files', description: 'Unduh lampiran lewat signed URL' },
     { name: 'Project Files', description: 'Berkas project: folder user, folder sistem baca-saja (lampiran modul + arsip penutupan XLSX), sampah 30 hari (L8)' },
     { name: 'Approval Center', description: 'Antrean baca-saja lintas modul (VIEW approval_queue). Aksi tetap di modul sumber' },
+    { name: 'Stage Access', description: 'Akses Admin ke data lapangan satu tahapan — diajukan Admin, diputuskan Lapangan (21 Des 2026, menggantikan project-change-requests)' },
     { name: 'Pekerja', description: 'Master pekerja (global) + penugasan per tahapan — docs/skema-tenaga-kerja-harian.md' },
     { name: 'Log Tenaga Kerja', description: 'Log pekerja harian per tahapan per tanggal, satu baris = satu orang, tanpa validasi (P1)' },
     { name: 'Income Records', description: 'Tagihan klien per tahapan konstruksi / kontrak rental / kontrak supply — docs/claude_knowledge/plan-divisi-finance.md F10–F18' },
@@ -235,8 +236,9 @@ const swaggerSpec = {
     { name: 'Journal Entries', description: 'Jurnal otomatis dari aksi sumber (tanpa input bebas), buku besar, neraca saldo — F1–F3, F7, F24–F25' },
     { name: 'Accounting Periods', description: 'Tutup buku bulanan; tanggal jurnal = tanggal kejadian — F3' },
     { name: 'Manual Expenses', description: 'Pengeluaran Finance yang belum punya modul sendiri — F9' },
-    { name: 'Employees', description: 'Master karyawan tetap (Admin) + riwayat gaji pokok (Finance) — F26, F29' },
-    { name: 'Payroll', description: 'Payroll bulanan karyawan tetap — F27–F28' }
+    { name: 'Employees', description: 'Master karyawan tetap (Admin & Finance) + riwayat gaji pokok (Finance) — F26, F29' },
+    { name: 'Payroll', description: 'Payroll bulanan karyawan tetap — F27–F28' },
+    { name: 'Cash Advances', description: 'Kasbon karyawan tetap & pekerja harian: Admin ajukan, Finance setujui = cair, dipotong lunas dari payroll / klaim upah berikutnya — F30–F35' }
   ],
 
   paths: {
@@ -841,14 +843,13 @@ const swaggerSpec = {
     '/projects/equipment-pools/{id}/items': {
       post: {
         tags: ['Equipment Pool & Material Pool'], summary: 'Tambah item ke pool',
-        description: 'Permission: equipment-pool:update (Divisi Alat). Jalur MANUAL, di luar Request Alat (item hasil approval Request Alat dibuat sistem, dengan `equipmentRequestItemId` terisi). Status awal `available`, MELEWATI `pending` dari enum ERD. `equipmentItemId` opsional: boleh "TBD" (unit ditentukan belakangan lewat bind-unit). Unit yang dikirim wajib aktif, tidak maintenance/retired, dan tidak sedang terikat pool item lain.',
+        description: 'Permission: equipment-pool:update (Divisi Alat). Jalur MANUAL, di luar Request Alat (item hasil approval Request Alat dibuat sistem, dengan `equipmentRequestItemId` terisi). Status awal `available`. Satu pool item = satu unit: `requestedQuantity`/`approvedQuantity` ditolak 400 (kolomnya di-DROP Des 2026). `equipmentItemId` opsional: boleh "TBD" (unit ditentukan belakangan lewat bind-unit). Unit yang dikirim wajib aktif, tidak maintenance/retired, dan tidak sedang terikat pool item lain.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
         requestBody: { required: true, content: { 'application/json': { schema: {
           type: 'object', required: ['equipmentTypeId'],
           properties: {
             equipmentTypeId: { type: 'integer' },
-            equipmentItemId: { type: 'integer', description: 'Opsional — kosongkan untuk unit TBD' },
-            requestedQuantity: { type: 'integer', default: 1 }
+            equipmentItemId: { type: 'integer', description: 'Opsional — kosongkan untuk unit TBD' }
           }
         }}}},
         responses: { 201: { description: 'Created' }, 409: { description: 'Unit tidak aktif / maintenance / retired / sudah terikat pool item lain' } }
@@ -871,7 +872,7 @@ const swaggerSpec = {
     '/projects/equipment-pools/{id}/items/{itemId}/operator': {
       put: {
         tags: ['Equipment Pool & Material Pool'], summary: 'Set operator unit rental',
-        description: 'Permission: equipment-pool:update (Divisi Alat). Satu nama operator per unit per kontrak rental — dasar timesheet & tagihan. `operatorName` WAJIB dikirim: teks (di-trim, maks 150) atau `null`/string kosong untuk menghapus. Hanya pool milik external rental project (400 untuk pool konstruksi). Terkunci (409) kalau kontrak rental `completed`/`cancelled` atau pool item `rejected`/`cancelled`. Sejak 17 Okt 2026 — menggantikan operator yang dititipkan FE di notes Request Alat. Nilainya tampil sebagai `operatorName` di setiap pool item.',
+        description: 'Permission: equipment-pool:update (Divisi Alat). Satu nama operator per unit per kontrak rental — dasar timesheet & tagihan. `operatorName` WAJIB dikirim: teks (di-trim, maks 150) atau `null`/string kosong untuk menghapus. Hanya pool milik external rental project (400 untuk pool konstruksi). Terkunci (409) kalau kontrak rental `completed`/`cancelled` atau pool item `cancelled`. Sejak 17 Okt 2026 — menggantikan operator yang dititipkan FE di notes Request Alat. Nilainya tampil sebagai `operatorName` di setiap pool item.',
         parameters: [
           { in: 'path', name: 'id', required: true, schema: { type: 'integer' } },
           { in: 'path', name: 'itemId', required: true, schema: { type: 'integer' } }
@@ -883,7 +884,7 @@ const swaggerSpec = {
           200: { description: 'Pool item dengan `operatorName` terbaru' },
           400: { description: 'operatorName tidak dikirim / lebih dari 150 karakter / pool milik construction project' },
           404: { description: 'Pool atau pool item tidak ditemukan' },
-          409: { description: 'Kontrak rental ditutup / pool item rejected atau cancelled' }
+          409: { description: 'Kontrak rental ditutup / pool item cancelled' }
         }
       }
     },
@@ -1154,7 +1155,7 @@ const swaggerSpec = {
     '/equipment/workhour-logs/rental-sheet': {
       post: {
         tags: ['Workhour Logs'], summary: 'Catat timesheet rental satu unit satu tanggal (1–3 sesi)',
-        description: 'Permission: workhour:create. Semua sesi masuk dalam SATU transaksi — satu gagal, semua batal (menggantikan beberapa POST terpisah). `totalWorkhour` per sesi DIHITUNG SISTEM dari `stoppedAt − startedAt − pausedDurationMinutes`; mengirimnya ditolak 400. Sesi dikirim apa adanya seperti dipilih di form (tidak ditebak dari jam). Aturan konteks sama dengan POST /equipment/workhour-logs untuk external_rental.',
+        description: 'Permission: workhour:create ATAU rental-workhour:create (Admin — timesheet rental external dicatat Admin sejak 22 Des 2026; permission ini TIDAK membuka jam kerja tahapan). Semua sesi masuk dalam SATU transaksi — satu gagal, semua batal (menggantikan beberapa POST terpisah). `totalWorkhour` per sesi DIHITUNG SISTEM dari `stoppedAt − startedAt − pausedDurationMinutes`; mengirimnya ditolak 400. Sesi dikirim apa adanya seperti dipilih di form (tidak ditebak dari jam). Aturan konteks sama dengan POST /equipment/workhour-logs untuk external_rental.',
         requestBody: { required: true, content: { 'application/json': { schema: {
           type: 'object', required: ['equipmentPoolItemId', 'workDate', 'sessions'],
           properties: {
@@ -1186,7 +1187,7 @@ const swaggerSpec = {
     '/equipment/workhour-logs/{id}/void': {
       put: {
         tags: ['Workhour Logs'], summary: 'Batalkan log jam kerja yang salah input',
-        description: 'Permission: workhour:update (Lapangan, Divisi Alat). Log tidak pernah diubah atau dihapus: koreksi = batalkan lalu catat ulang. Dalam satu transaksi: log ditandai `isVoided` (+ alasan, siapa, kapan), `total_workhour` alat dikurangi, dan counter servis dikurangi HANYA pada setting aktif yang mulai menghitung sebelum log itu dibuat (`counterStartedAt`) — jam yang sudah "terhapus" oleh servis tidak dikurangi dua kali. Ditolak 409 kalau tahapan/kontrak rental pemilik log sudah ditutup, atau (sejak modul Income, 16 Nov 2026) log ada di income record aktif atau klaim pendapatan alat aktif/approved. `manual_adjustment` selalu bisa dibatalkan.',
+        description: 'Permission: workhour:update (Lapangan, Divisi Alat); Admin dengan akses tahapan untuk log internal_project tahapan itu; Admin (`rental-workhour:create`) untuk log external_rental. Log yang sudah ditagih tetap ditolak. Log tidak pernah diubah atau dihapus: koreksi = batalkan lalu catat ulang. Dalam satu transaksi: log ditandai `isVoided` (+ alasan, siapa, kapan), `total_workhour` alat dikurangi, dan counter servis dikurangi HANYA pada setting aktif yang mulai menghitung sebelum log itu dibuat (`counterStartedAt`) — jam yang sudah "terhapus" oleh servis tidak dikurangi dua kali. Ditolak 409 kalau tahapan/kontrak rental pemilik log sudah ditutup, atau (sejak modul Income, 16 Nov 2026) log ada di income record aktif atau klaim pendapatan alat aktif/approved. `manual_adjustment` selalu bisa dibatalkan.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
         requestBody: { required: true, content: { 'application/json': { schema: {
           type: 'object', required: ['reason'], properties: { reason: { type: 'string', example: 'Salah ketik jam selesai' } }
@@ -1350,8 +1351,7 @@ const swaggerSpec = {
             maintenanceType: { type: 'string', enum: ['routine','repair','replacement','inspection','adjustment'] },
             maintenanceDate: { type: 'string', format: 'date', example: '2026-09-13' },
             workhourAtMaintenance: { type: 'number', description: 'Default ke total jam alat saat ini kalau dikosongkan' },
-            actionDescription: { type: 'string', example: 'Ganti oli mesin + filter oli' },
-            performedBy: { type: 'string', example: 'Bengkel Jaya Motor' }
+            actionDescription: { type: 'string', example: 'Ganti oli mesin + filter oli' }
           }
         }}}},
         responses: {
@@ -1458,7 +1458,6 @@ const swaggerSpec = {
           properties: {
             maintenanceType: { type: 'string', enum: ['routine','repair','replacement','inspection','adjustment'], description: 'Umumnya `repair`. `inspection` untuk kasus "diperiksa, ternyata tidak ada kerusakan".' },
             actionDescription: { type: 'string', example: 'Ganti seal silinder boom dan isi ulang oli hidrolik' },
-            performedBy: { type: 'string', example: 'Bengkel Jaya Motor', description: 'Nama mekanik atau bengkel, melengkapi mechanicTeam' },
             maintenanceDate: { type: 'string', format: 'date', description: 'Default hari ini' },
             maintenanceSettingId: { type: 'integer', nullable: true, description: 'Isi kalau perbaikan sekalian mereset jadwal servis, mis. olinya ikut diganti' }
           }
@@ -2273,6 +2272,52 @@ const swaggerSpec = {
     // Approval Center = ANTREAN BACA-SAJA dari VIEW `approval_queue` (UNION ALL tabel sumber).
     // Tidak ada tabel approval_tasks, tidak ada endpoint aksi di sini: approve/reject/validate
     // tetap lewat endpoint modul sumbernya (lihat `actionEndpoints` di tiap baris).
+    '/stage-access-grants': {
+      get: {
+        tags: ['Stage Access'], summary: 'Daftar pengajuan & akses tahapan',
+        description: [
+          'Permission: stage-access:read. Pengaju (pemegang `stage-access:request` tanpa `approve`, yaitu Admin) hanya melihat miliknya; Lapangan & pembaca lain melihat semua.',
+          '',
+          '**Data lapangan milik Divisi Lapangan.** Admin mengajukan akses ke SATU tahapan; setelah disetujui, Admin menulis LANGSUNG (atas namanya sendiri) route berikut untuk tahapan itu: progress harian (create/update), log tenaga kerja (create/update/delete), jam kerja alat internal_project (create/void), mutasi stok material (create/cancel). Tanpa akses: 403 "Butuh akses ke tahapan ini".',
+          '',
+          'Header/kontrak/status project & tahapan, master pekerja, dan penugasan pekerja TIDAK butuh akses (ranah Admin). Jam kerja rental & manual tidak punya tahapan, jadi akses tidak berlaku di sana.',
+          '',
+          '`isActive` DITURUNKAN: `approved` DAN tahapan belum completed/cancelled — penutupan tahapan mengakhiri akses tanpa mengubah barisnya.',
+          '',
+          'Antrean Lapangan: `?status=requested` (terlama dulu). Tidak masuk VIEW `approval_queue` (itu khusus tahap Admin/Finance).',
+        ].join('\n'),
+        parameters: [
+          { in: 'query', name: 'status', schema: { type: 'string', enum: ['requested', 'approved', 'rejected', 'cancelled', 'revoked'] } },
+          { in: 'query', name: 'subProjectId', schema: { type: 'integer' } },
+          { in: 'query', name: 'constructionProjectId', schema: { type: 'integer' } },
+          { in: 'query', name: 'mine', schema: { type: 'string', enum: ['true', 'false'] } },
+          { in: 'query', name: 'page', schema: { type: 'integer', default: 1 } },
+          { in: 'query', name: 'limit', schema: { type: 'integer', default: 20, maximum: 100 } },
+        ],
+        responses: { 200: { description: 'Paginated: id, subProjectId, subProject (id, subProjectType, status, constructionProject), status, isActive, requestedBy, requestedAt, requestNotes, decidedBy, decidedAt, decisionNotes, revokedBy, revokedAt, revokeReason' } },
+      },
+      post: {
+        tags: ['Stage Access'], summary: 'Ajukan akses ke data lapangan satu tahapan (Admin)',
+        description: 'Permission: stage-access:request. Tahapan wajib belum completed/cancelled (409). Satu pengajuan/akses hidup (requested/approved) per tahapan per user — dobel 409. `status` & kolom keputusan dikelola sistem (400 kalau dikirim).',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['subProjectId'], properties: { subProjectId: { type: 'integer' }, notes: { type: 'string', maxLength: 2000 } } } } } },
+        responses: { 201: { description: 'Pengajuan `requested`' }, 404: { description: 'Tahapan tidak ditemukan' }, 409: { description: 'Tahapan ditutup / sudah ada pengajuan atau akses hidup' } },
+      },
+    },
+    '/stage-access-grants/{id}': {
+      get: { tags: ['Stage Access'], summary: 'Detail pengajuan akses', description: 'Permission: stage-access:read. Admin hanya miliknya sendiri (lainnya 404).', parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'OK' }, 404: { description: 'Tidak ditemukan' } } },
+    },
+    '/stage-access-grants/{id}/approve': {
+      put: { tags: ['Stage Access'], summary: 'Setujui akses (Lapangan)', description: 'Permission: stage-access:approve. Hanya `requested`; pengaju tidak boleh memutuskan sendiri (403); tahapan wajib masih terbuka (409). Semua user Lapangan boleh memutuskan (tidak ada penugasan user ke project).', parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { notes: { type: 'string' } } } } } }, responses: { 200: { description: '`approved`' }, 409: { description: 'Sudah diputuskan / tahapan ditutup' } } },
+    },
+    '/stage-access-grants/{id}/reject': {
+      put: { tags: ['Stage Access'], summary: 'Tolak akses (Lapangan)', description: 'Permission: stage-access:approve. Hanya `requested`; alasan wajib (juga dijaga CHECK).', parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['notes'], properties: { notes: { type: 'string' } } } } } }, responses: { 200: { description: '`rejected`' }, 400: { description: 'Alasan kosong' }, 409: { description: 'Sudah diputuskan' } } },
+    },
+    '/stage-access-grants/{id}/cancel': {
+      put: { tags: ['Stage Access'], summary: 'Batalkan pengajuan sendiri (Admin)', description: 'Permission: stage-access:request. Hanya pengaju, hanya selama `requested`.', parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: '`cancelled`' }, 404: { description: 'Bukan milik Anda / tidak ada' }, 409: { description: 'Sudah diputuskan' } } },
+    },
+    '/stage-access-grants/{id}/revoke': {
+      put: { tags: ['Stage Access'], summary: 'Cabut akses (Lapangan) atau lepas akses sendiri (Admin)', description: 'Permission: stage-access:approve ATAU pemegang akses itu sendiri. Hanya `approved`; alasan wajib (CHECK). Akses berhenti seketika.', parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } } } } }, responses: { 200: { description: '`revoked`' }, 400: { description: 'Alasan kosong' }, 409: { description: 'Bukan akses yang sedang disetujui' } } },
+    },
     '/approval-queue': {
       get: {
         tags: ['Approval Center'], summary: 'Antrean dokumen yang menunggu aksi user login',
@@ -2303,7 +2348,7 @@ const swaggerSpec = {
         parameters: [
           { $ref: '#/components/parameters/PageParam' }, { $ref: '#/components/parameters/LimitParam' },
           { in: 'query', name: 'stage', schema: { type: 'string', enum: ['admin', 'finance'] }, description: 'Kosong = semua tahap yang boleh Anda proses' },
-          { in: 'query', name: 'sourceType', schema: { type: 'string', enum: ['purchase_request', 'material_request', 'equipment_request', 'progress_log', 'field_operational_request', 'field_expense_report', 'labor_wage_claim', 'labor_payment_proof', 'income_record', 'equipment_income_claim'] } },
+          { in: 'query', name: 'sourceType', schema: { type: 'string', enum: ['purchase_request', 'material_request', 'equipment_request', 'progress_log', 'field_operational_request', 'field_expense_report', 'labor_wage_claim', 'labor_payment_proof', 'income_record', 'equipment_income_claim', 'cash_advance'] } },
           { in: 'query', name: 'search', schema: { type: 'string' }, description: 'Cocokkan `referenceCode` atau `context` (tidak peka huruf besar-kecil)' },
           { in: 'query', name: 'sort', schema: { type: 'string', enum: ['oldest', 'newest'], default: 'oldest' } },
         ],
@@ -2346,7 +2391,7 @@ const swaggerSpec = {
     '/income-records/billable': {
       get: {
         tags: ['Income Records'], summary: 'Pratinjau sumber tagihan (belum ditagih)',
-        description: 'Permission: income:create (Admin). Tepat SATU konteks: `subProjectId` (konstruksi) | `externalRentalProjectId` | `externalSupplyProjectId` — 400 kalau nol/lebih. Konteks boleh sudah ditutup (F18). Hasil per jenis: **konstruksi** → `progress { volumeFrom, volumeTo, targetVolume, volumeUnit, contractValue, percentFrom, percentTo, amount }` = volume `validated` kumulatif s.d. `periodEnd` dikurangi yang sudah ditagih record aktif, dibatasi 100% kontrak (F11); **rental** → `units[{ equipmentItemId, assetCode, defaultHourlyRate, suggestedRate, logs[{ id, workDate, workSession, totalWorkhour }] }]` — log tidak di-void dan belum di record aktif; tarif usulan = tarif unit itu di record verified terakhir kontrak ini, kalau tidak ada `defaultHourlyRate` (F13); **supply** → `materials[{ materialTypeId, materialName, unit, receipts[{ id, receiptCode, receivedAt, acceptedQuantity }] }]` — penerimaan tidak dibatalkan & belum di record aktif (F14).',
+        description: 'Permission: income:create (Admin). Tepat SATU konteks: `subProjectId` (konstruksi) | `externalRentalProjectId` | `externalSupplyProjectId` — 400 kalau nol/lebih. Konteks boleh sudah ditutup (F18). Hasil per jenis: **konstruksi** → `progress { volumeFrom, volumeTo, targetVolume, volumeUnit, contractValue, percentFrom, percentTo, amount }` = volume `validated` kumulatif s.d. `periodEnd` dikurangi yang sudah ditagih record aktif, dibatasi 100% kontrak (F11); **rental** → `units[{ equipmentItemId, assetCode, defaultHourlyRate, suggestedRate, logs[{ id, workDate, workSession, totalWorkhour }] }]` — log tidak di-void dan belum di record aktif; tarif usulan = tarif unit itu di record verified terakhir kontrak ini, kalau tidak ada `defaultHourlyRate` (F13); **supply** → `materials[{ materialTypeId, materialCode, materialName, unit, suggestedRate, totalQuantity, receipts[{ id, receiptCode, deliveryCode, receivedAt, acceptedQuantity }] }]` — penerimaan tidak dibatalkan & belum di record aktif (F14). `suggestedRate` = harga satuan material itu di item kontrak supply (PO klien), null kalau tidak diisi / di luar PO. `inContract` = material ada di item kontrak (selalu true kalau kontrak belum punya item). Keputusan A (22 Des 2026): saat membuat/mengubah tagihan, `rateNotes` WAJIB kalau `unitRate` ≠ harga PO, atau kalau material tidak ada di PO (`inContract: false`) — 400 selain itu.',
         parameters: [
           { in: 'query', name: 'subProjectId', schema: { type: 'integer' } },
           { in: 'query', name: 'externalRentalProjectId', schema: { type: 'integer' } },
@@ -2374,7 +2419,7 @@ const swaggerSpec = {
       },
       post: {
         tags: ['Income Records'], summary: 'Buat income record (langsung antre Finance)',
-        description: 'Permission: income:create (Admin). Tanpa draf: lahir `submitted` dan masuk Approval Center tahap finance (F17). Satu record = SATU konteks × satu periode (F10). Konteks TIDAK perlu terbuka — tagihan termin akhir dibuat setelah tahapan/kontrak selesai (F18). **Konstruksi** (`subProjectId`): tanpa `items`; snapshot volume & nilai kontrak dihitung BE seperti `/billable`; 409 kalau tidak ada volume baru. **Rental**: `items[{ equipmentWorkhourLogId, unitRate, rateNotes? }]` — log milik kontrak ini; `rateNotes` WAJIB kalau `unitRate` ≠ `defaultHourlyRate` unit; satu tarif per unit dalam satu record (400 kalau berbeda); jam lembur ikut tarif yang sama (Q2). **Supply**: `items[{ materialReceiptId, unitRate }]` — harga jual manual; satu harga per jenis material dalam satu record. Baris sumber yang sudah ada di record aktif (submitted/verified) → 409. Kolom sistem (kode, status, snapshot, total) ditolak 400. Kode INC-NNNNNN.',
+        description: 'Permission: income:create (Admin). Tanpa draf: lahir `submitted` dan masuk Approval Center tahap finance (F17). Satu record = SATU konteks × satu periode (F10). Konteks TIDAK perlu terbuka — tagihan termin akhir dibuat setelah tahapan/kontrak selesai (F18). **Konstruksi** (`subProjectId`): tanpa `items`; snapshot volume & nilai kontrak dihitung BE seperti `/billable`; 409 kalau tidak ada volume baru. **Rental**: `items[{ equipmentWorkhourLogId, unitRate, rateNotes? }]` — log milik kontrak ini; `rateNotes` WAJIB kalau `unitRate` ≠ `defaultHourlyRate` unit; satu tarif per unit dalam satu record (400 kalau berbeda); jam lembur ikut tarif yang sama (Q2). **Supply**: `items[{ materialReceiptId, unitRate, rateNotes? }]` — satu harga per jenis material dalam satu record; `rateNotes` WAJIB kalau `unitRate` ≠ harga satuan material itu di item kontrak (PO klien), atau material tidak ada di item kontrak (keputusan A, 22 Des 2026). Kontrak tanpa item / item tanpa harga: harga bebas (F14). Baris sumber yang sudah ada di record aktif (submitted/verified) → 409. Kolom sistem (kode, status, snapshot, total) ditolak 400. Kode INC-NNNNNN.',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['periodStart', 'periodEnd'], properties: {
           subProjectId: { type: 'integer' }, externalRentalProjectId: { type: 'integer' }, externalSupplyProjectId: { type: 'integer' },
           periodStart: { type: 'string', format: 'date' }, periodEnd: { type: 'string', format: 'date' },
@@ -2495,13 +2540,13 @@ const swaggerSpec = {
     '/workers': {
       get: {
         tags: ['Pekerja'], summary: 'List master pekerja',
-        description: 'Permission: worker:read. Master GLOBAL — pekerja yang sama dipakai lintas tahapan & project. `search` mencocokkan nama, kode, atau NIK.',
+        description: 'Permission: worker:read. Master GLOBAL — pekerja yang sama dipakai lintas tahapan & project. `search` mencocokkan nama, kode, atau NIK. `bankName`/`accountNumber`/`accountName` HANYA ada di respons untuk pemegang `worker-bank:read` (Finance; super_admin baca) — untuk role lain field-nya tidak dikirim sama sekali (21 Des 2026, pola F29).',
         parameters: [{ $ref: '#/components/parameters/PageParam' }, { $ref: '#/components/parameters/LimitParam' }, { $ref: '#/components/parameters/SearchParam' }],
         responses: { 200: { description: 'Paginated Worker' } },
       },
       post: {
         tags: ['Pekerja'], summary: 'Daftarkan pekerja',
-        description: 'Permission: worker:create (Admin, Lapangan). Cukup `fullName` — pekerja sekali-datang bisa dibuat langsung dari layar input log (P6). `workerCode` dibuat sistem (ditolak kalau dikirim). NIK opsional, 16 digit, unik di antara yang terisi (409).',
+        description: 'Permission: worker:create (Admin, Lapangan). Cukup `fullName` — pekerja sekali-datang bisa dibuat langsung dari layar input log (P6). `workerCode` dibuat sistem (ditolak kalau dikirim). NIK opsional, 16 digit, unik di antara yang terisi (409). Rekening TIDAK diterima di sini (400) — diisi Finance lewat `PUT /workers/{id}/bank-account`.',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['fullName'], properties: {
           fullName: { type: 'string', maxLength: 150 }, idNumber: { type: 'string', pattern: '^[0-9]{16}$' }, phone: { type: 'string', maxLength: 30 },
           defaultRole: { type: 'string', maxLength: 100 }, joinedAt: { type: 'string', format: 'date', description: 'Tidak di masa depan' }, notes: { type: 'string' },
@@ -2529,6 +2574,17 @@ const swaggerSpec = {
         tags: ['Pekerja'], summary: 'Hapus pekerja (salah input)',
         description: 'Permission: worker:delete (Admin). Hanya kalau belum punya penugasan maupun baris log — selain itu 409.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'Dihapus' }, 409: { description: 'Sudah punya penugasan / tercatat di log' } },
+      },
+    },
+    '/workers/{id}/bank-account': {
+      put: {
+        tags: ['Pekerja'], summary: 'Isi/ubah rekening pekerja (Finance)',
+        description: 'Permission: worker-bank:update (Finance). Rekening = acuan transfer upah di luar sistem. Field opsional; string kosong/null mengosongkan. Respons Worker lengkap dengan rekening.',
+        parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: {
+          bankName: { type: 'string', nullable: true, maxLength: 100 }, accountNumber: { type: 'string', nullable: true, maxLength: 50 }, accountName: { type: 'string', nullable: true, maxLength: 150 },
+        } } } } },
+        responses: { 200: { description: 'Worker + rekening' }, 403: { description: 'Bukan Finance' }, 404: { description: 'Tidak ditemukan' } },
       },
     },
     '/worker-assignments': {
@@ -2764,7 +2820,7 @@ const swaggerSpec = {
     '/labor-wage-claims': {
       get: {
         tags: ['Upah Pekerja'], summary: 'List klaim upah',
-        description: 'Permission: labor-claim:read. Tiap baris: kode, tahapan, periode, status, `totalAmount`, `workerCount` (orang unik), `manDays` (dihitung dari baris), pengaju, `payment` (bukti aktif ringkas atau null).',
+        description: 'Permission: labor-claim:read. Tiap baris: kode, tahapan, periode, status, `totalAmount`, `advanceDeductionTotal` & `netAmount` (potongan kasbon pekerja & yang wajib dibayar, F35), `workerCount` (orang unik), `manDays` (dihitung dari baris), pengaju, `payment` (bukti aktif ringkas atau null).',
         parameters: [{ $ref: '#/components/parameters/PageParam' }, { $ref: '#/components/parameters/LimitParam' },
           { in: 'query', name: 'subProjectId', schema: { type: 'integer' } },
           { in: 'query', name: 'status', schema: { type: 'string', enum: ['submitted', 'waiting_finance_approval', 'approved', 'rejected', 'cancelled'] } },
@@ -2773,7 +2829,7 @@ const swaggerSpec = {
       },
       post: {
         tags: ['Upah Pekerja'], summary: 'Ajukan klaim upah satu periode',
-        description: 'Permission: labor-claim:create (Lapangan). Tahapan belum ditutup (409). Semua log tahapan itu dalam [periodStart, periodEnd] yang belum ada di klaim aktif ikut UTUH (L5); 0 log → 409. Baris di-snapshot (nama, kode pekerja, peran, jenis, upah, lembur) — perubahan master tidak mengubah klaim. Log yang masuk terkunci sampai klaim ditolak/dibatalkan (L6). Kode LWC-NNNNNN.',
+        description: 'Permission: labor-claim:create (Lapangan). Tahapan belum ditutup (409). Semua log tahapan itu dalam [periodStart, periodEnd] yang belum ada di klaim aktif ikut UTUH (L5); 0 log → 409. Baris di-snapshot (nama, kode pekerja, peran, jenis, upah, lembur) — perubahan master tidak mengubah klaim. Log yang masuk terkunci sampai klaim ditolak/dibatalkan (L6). Potongan kasbon pekerja DISALIN saat itu (F35): kasbon `approved` tiap pekerja di klaim, lunas penuh sebesar sisa yang belum terpesan klaim aktif lain, dibatasi upah orang itu di klaim; kasbon yang cair sesudahnya ikut klaim berikutnya. Kode LWC-NNNNNN.',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['subProjectId', 'periodStart', 'periodEnd'], properties: {
           subProjectId: { type: 'integer' }, periodStart: { type: 'string', format: 'date' },
           periodEnd: { type: 'string', format: 'date', description: '≥ periodStart, tidak di masa depan' }, notes: { type: 'string' },
@@ -2784,7 +2840,7 @@ const swaggerSpec = {
     '/labor-wage-claims/{id}': {
       get: {
         tags: ['Upah Pekerja'], summary: 'Detail klaim',
-        description: 'Permission: labor-claim:read. Header + keputusan Admin/Finance + `items[]` snapshot (`workDate`, `dailyLaborLogItemId`, `workerCode`, `workerName`, `workerRole`, `workerType`, `dailyWage`, `overtimeAmount`, `totalWage`) + `perWorker` (rekap per orang: hari, upah, lembur, total) + `paymentProofs[]` + `totalAmount`, `paidAmount`, `difference` (dihitung). `paidAmount` = bukti `validated`; `paidAmount` & `difference` null selama belum lunas. `difference` = totalAmount − paidAmount (negatif = dibayar lebih).',
+        description: 'Permission: labor-claim:read. Header + keputusan Admin/Finance + `items[]` snapshot (`workDate`, `dailyLaborLogItemId`, `workerCode`, `workerName`, `workerRole`, `workerType`, `dailyWage`, `overtimeAmount`, `totalWage`) + `advanceDeductions[{ cashAdvanceId, advanceCode, projectWorkerId, workerName, amount }]` (F35) + `perWorker` (rekap per orang: hari, upah, lembur, total, `advanceDeduction`, `netWage`; plus `bankName`/`accountNumber`/`accountName` dari master pekerja HANYA untuk pemegang `worker-bank:read`) + `paymentProofs[]` + `totalAmount`, `advanceDeductionTotal`, `netAmount` (= total − kasbon, yang diserahkan ke pekerja), `paidAmount`, `difference` (dihitung). `paidAmount` = bukti `validated`; `paidAmount` & `difference` null selama belum lunas. `difference` = netAmount − paidAmount (negatif = dibayar lebih). Klaim ditolak/dibatalkan melepas potongan kasbonnya.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'Detail' }, 404: { description: 'Tidak ditemukan' } },
       },
     },
@@ -2816,10 +2872,10 @@ const swaggerSpec = {
       },
       post: {
         tags: ['Upah Pekerja'], summary: 'Unggah bukti bayar upah',
-        description: 'Permission: labor-claim:create (Lapangan). Klaim harus `approved`; satu bukti AKTIF (submitted/validated) per klaim (409). `paidAmount` boleh ≠ total klaim — selisih ditampilkan (L8). File 1–10 di `proofs` (PDF/JPG/PNG/WebP, maks 10 MB). Kode LPP-NNNNNN.',
+        description: 'Permission: labor-claim:create (Lapangan). Klaim harus `approved`; satu bukti AKTIF (submitted/validated) per klaim (409). `paidAmount` = uang yang diserahkan, boleh ≠ `netAmount` klaim — selisih ditampilkan (L8); 0 hanya sah bila `netAmount` klaim 0 (upah habis untuk kasbon, F35), selain itu 400. File 1–10 di `proofs` (PDF/JPG/PNG/WebP, maks 10 MB). Kode LPP-NNNNNN.',
         requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['laborWageClaimId', 'paymentDate', 'paidAmount', 'proofs'], properties: {
           laborWageClaimId: { type: 'integer' }, paymentDate: { type: 'string', format: 'date', description: 'Tidak di masa depan, tidak di bulan buku tertutup (409, plan Finance F3b)' },
-          paidAmount: { type: 'number', exclusiveMinimum: 0 }, receiverName: { type: 'string', description: 'Mis. mandor penerima' }, notes: { type: 'string' },
+          paidAmount: { type: 'number', minimum: 0 }, receiverName: { type: 'string', description: 'Mis. mandor penerima' }, notes: { type: 'string' },
           proofs: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', format: 'binary' } },
         } } } } },
         responses: { 201: { description: 'Detail bukti' }, 400: { description: 'Validasi / file tidak sah' }, 409: { description: 'Klaim belum approved / sudah punya bukti aktif / tahapan ditutup / bulan buku tertutup' } },
@@ -2834,7 +2890,7 @@ const swaggerSpec = {
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } } } } }, responses: { 200: { description: 'Dibatalkan' }, 403: { description: 'Bukan pengunggah' }, 409: { description: 'Sudah diputuskan' } } },
     },
     '/labor-payment-proofs/{id}/validate': {
-      put: { tags: ['Upah Pekerja'], summary: 'Validasi bukti (Finance)', description: 'Permission: labor-claim:approve (Finance). `submitted` → `validated` = klaim LUNAS + jurnal otomatis bertanggal `paymentDate`: Dr Beban Upah Harian Project / Cr Kas/Bank Induk Finance sebesar `paidAmount` (plan Finance F2, F3). 409 kalau `paymentDate` di bulan buku tertutup.',
+      put: { tags: ['Upah Pekerja'], summary: 'Validasi bukti (Finance)', description: 'Permission: labor-claim:approve (Finance). `submitted` → `validated` = klaim LUNAS + jurnal otomatis bertanggal `paymentDate`: Dr Beban Upah Harian Project (`paidAmount` + potongan kasbon klaim) / Cr Piutang Karyawan 1-1300 (potongan kasbon, F35) / Cr Kas/Bank Induk Finance (`paidAmount`) (plan Finance F2, F3). Validasi = potongan kasbon klaim LUNAS; void bukti mengembalikan utangnya. 409 kalau `paymentDate` di bulan buku tertutup.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { notes: { type: 'string' } } } } } }, responses: { 200: { description: 'Divalidasi' }, 403: { description: 'Pengunggah sendiri' }, 409: { description: 'Status bukan submitted' } } },
     },
     '/labor-payment-proofs/{id}/reject': {
@@ -2868,12 +2924,12 @@ const swaggerSpec = {
     '/journal-entries': {
       get: {
         tags: ['Journal Entries'], summary: 'Daftar jurnal',
-        description: 'Permission: journal:read. Tiap baris: kode JRN-, `journalDate`, `description`, `source { type, id, code, detailPath }`, `totalAmount` (Σ debit), `isReversal`, `reversedBy` (kode jurnal balik atau null), konteks project. Semua jurnal sah sejak dibuat (tanpa draf/post, F2).',
+        description: 'Permission: journal:read. Tiap baris: kode JRN-, `journalDate`, `description`, `source { type, id, code, detailPath }`, `totalAmount` (Σ debit), `isReversal`, `reversedBy` (kode jurnal balik atau null), konteks project. `meta.summary` (atas SELURUH jurnal yang cocok filter, bukan hanya halaman ini): `journalCount`, `totalAmount` (bruto: Σ debit semua jurnal termasuk pasangan pembalikan — sama dengan kaki tabel), `activeAmount` (bersih: hanya jurnal aktif, bukan jurnal balik dan belum dibalik), `activeCount`, `reversedCount` (jurnal yang sudah dibalik), `reversalCount` (jurnal balik). Semua jurnal sah sejak dibuat (tanpa draf/post, F2).',
         parameters: [{ $ref: '#/components/parameters/PageParam' }, { $ref: '#/components/parameters/LimitParam' }, { $ref: '#/components/parameters/SearchParam' },
           { in: 'query', name: 'startDate', schema: { type: 'string', format: 'date' } },
           { in: 'query', name: 'endDate', schema: { type: 'string', format: 'date' } },
           { in: 'query', name: 'accountId', schema: { type: 'integer' }, description: 'Jurnal yang punya baris di akun ini' },
-          { in: 'query', name: 'sourceType', schema: { type: 'string', enum: ['income_record', 'income_payment', 'equipment_income_claim', 'material_request', 'field_expense_report', 'labor_payment_proof', 'payroll', 'manual_expense', 'journal_adjustment', 'opening_balance'] } },
+          { in: 'query', name: 'sourceType', schema: { type: 'string', enum: ['income_record', 'income_payment', 'equipment_income_claim', 'material_request', 'field_expense_report', 'labor_payment_proof', 'payroll', 'manual_expense', 'cash_advance', 'journal_adjustment', 'opening_balance'] } },
           { in: 'query', name: 'constructionProjectId', schema: { type: 'integer' } },
           { in: 'query', name: 'subProjectId', schema: { type: 'integer' } },
           { in: 'query', name: 'externalRentalProjectId', schema: { type: 'integer' } },
@@ -2958,8 +3014,8 @@ const swaggerSpec = {
         responses: { 200: { description: 'Paginated' } },
       },
       post: {
-        tags: ['Employees'], summary: 'Tambah karyawan (Admin)',
-        description: 'Permission: employee:create (Admin). `employeeCode` dibuat sistem EMP-NNNN (dikirim → 400). Rekening = acuan transfer di luar sistem.',
+        tags: ['Employees'], summary: 'Tambah karyawan (Admin/Finance)',
+        description: 'Permission: employee:create (Admin & Finance). `employeeCode` dibuat sistem EMP-NNNN (dikirim → 400). Rekening = acuan transfer di luar sistem.',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['fullName', 'department', 'joinDate'], properties: {
           fullName: { type: 'string' }, department: { type: 'string', enum: ['kantor', 'finance', 'divisi_alat', 'lapangan'] }, positionName: { type: 'string' },
           joinDate: { type: 'string', format: 'date' }, bankName: { type: 'string' }, accountNumber: { type: 'string' }, accountName: { type: 'string' }, notes: { type: 'string' },
@@ -2970,7 +3026,7 @@ const swaggerSpec = {
     '/employees/{id}': {
       get: { tags: ['Employees'], summary: 'Detail karyawan', description: 'Permission: employee:read. Pemegang `compensation:read` juga menerima `currentCompensation`.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'Detail' }, 404: { description: 'Tidak ditemukan' } } },
-      put: { tags: ['Employees'], summary: 'Ubah karyawan / catat keluar (Admin)', description: 'Permission: employee:update. Field sama dengan POST + `endDate` & `endReason` (karyawan keluar; `endDate` ≥ `joinDate`). Tidak ada hapus — keluar = isi `endDate`.',
+      put: { tags: ['Employees'], summary: 'Ubah karyawan / catat keluar (Admin/Finance)', description: 'Permission: employee:update. Field sama dengan POST + `endDate` & `endReason` (karyawan keluar; `endDate` ≥ `joinDate`). Tidak ada hapus — keluar = isi `endDate`.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { endDate: { type: 'string', format: 'date', nullable: true }, endReason: { type: 'string' } } } } } },
         responses: { 200: { description: 'Diubah' }, 400: { description: 'Validasi' } } },
@@ -2987,26 +3043,26 @@ const swaggerSpec = {
         parameters: [{ $ref: '#/components/parameters/PageParam' }, { $ref: '#/components/parameters/LimitParam' },
           { in: 'query', name: 'year', schema: { type: 'integer' } }, { in: 'query', name: 'status', schema: { type: 'string', enum: ['draft', 'finalized', 'paid', 'cancelled', 'voided'] } }],
         responses: { 200: { description: 'Paginated' } } },
-      post: { tags: ['Payroll'], summary: 'Buat payroll bulan (draft)', description: 'Permission: payroll:create (Finance). Mengisi semua karyawan aktif pada bulan itu yang punya gaji berlaku: satu item per karyawan + komponen "Gaji Pokok" (dibuat sistem, terkunci). Karyawan aktif tanpa gaji berlaku dilaporkan di `meta.skipped` (tidak diam-diam dilewati). Satu payroll aktif (selain cancelled/voided) per bulan → 409. Pengganti payroll yang di-void: kirim `replacesPayrollId` (harus `voided`, bulan sama). Pajak/BPJS tidak dihitung (F27). Kode PRL-NNNNNN.',
+      post: { tags: ['Payroll'], summary: 'Buat payroll bulan (draft)', description: 'Permission: payroll:create (Finance). Mengisi semua karyawan aktif pada bulan itu yang punya gaji berlaku: satu item per karyawan + komponen "Gaji Pokok" (dibuat sistem, terkunci) + potongan kasbon (F33: kasbon `approved` yang cair ≤ akhir bulan, dipotong LUNAS sebesar sisa yang belum terpesan payroll aktif lain, dibatasi gaji bersih sebelum kasbon — sisanya ke payroll berikutnya). Karyawan aktif tanpa gaji berlaku dilaporkan di `meta.skipped` (tidak diam-diam dilewati). Satu payroll aktif (selain cancelled/voided) per bulan → 409. Pengganti payroll yang di-void: kirim `replacesPayrollId` (harus `voided`, bulan sama). Pajak/BPJS tidak dihitung (F27). Kode PRL-NNNNNN.',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['year', 'month'], properties: { year: { type: 'integer' }, month: { type: 'integer', minimum: 1, maximum: 12 }, replacesPayrollId: { type: 'integer' }, notes: { type: 'string' } } } } } },
         responses: { 201: { description: 'Payroll draft + meta.skipped' }, 409: { description: 'Sudah ada payroll aktif bulan itu / replacesPayrollId tidak sah' } } },
     },
     '/payrolls/{id}': {
-      get: { tags: ['Payroll'], summary: 'Detail payroll', description: 'Permission: payroll:read. + `items[{ employee, compensationId, components[{ id, componentType, componentName, amount, isSystem }], earnings, deductions, net }]` + `files[]` + jurnal ringkas + aktor (`finalized*`, `paid*`, `cancelled*`, `voided*`).',
+      get: { tags: ['Payroll'], summary: 'Detail payroll', description: 'Permission: payroll:read. + `items[{ employee, compensationId, components[{ id, componentType, componentName, amount, isSystem, notes, cashAdvance: { id, advanceCode } | null }], earnings, deductions, net }]` + `files[]` + jurnal ringkas + aktor (`finalized*`, `paid*`, `cancelled*`, `voided*`).',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'Detail' } } },
     },
     '/payrolls/{id}/regenerate': {
-      put: { tags: ['Payroll'], summary: 'Tarik ulang karyawan & gaji (draft)', description: 'Permission: payroll:create. Hanya `draft`. Menambah karyawan aktif baru, membuang yang tidak aktif lagi, memperbarui Gaji Pokok ke gaji berlaku; komponen manual karyawan yang tetap ada DIPERTAHANKAN.',
+      put: { tags: ['Payroll'], summary: 'Tarik ulang karyawan & gaji (draft)', description: 'Permission: payroll:create. Hanya `draft`. Menambah karyawan aktif baru, membuang yang tidak aktif lagi, memperbarui Gaji Pokok ke gaji berlaku; komponen manual karyawan yang tetap ada DIPERTAHANKAN; potongan kasbon disusun ulang.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'Payroll + meta.skipped' }, 409: { description: 'Bukan draft' } } },
     },
     '/payrolls/{id}/items/{itemId}/components': {
-      put: { tags: ['Payroll'], summary: 'Ganti komponen manual satu karyawan (draft)', description: 'Permission: payroll:create. Hanya `draft`. Mengganti SELURUH komponen manual item itu (Gaji Pokok tidak bisa diubah/dihapus). Contoh: tunjangan, potongan kasbon, pro-rata (F27). Net per karyawan tidak boleh negatif (400).',
+      put: { tags: ['Payroll'], summary: 'Ganti komponen manual satu karyawan (draft)', description: 'Permission: payroll:create. Hanya `draft`. Mengganti SELURUH komponen manual item itu (Gaji Pokok dan potongan kasbon — `cashAdvance` ≠ null — tidak bisa diubah/dihapus; jangan dikirim ulang). Potongan kasbon disusun ulang sesudahnya, dibatasi gaji bersih. Contoh: tunjangan, pro-rata (F27). Net per karyawan tidak boleh negatif (400).',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }, { in: 'path', name: 'itemId', required: true, schema: { type: 'integer' } }],
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['components'], properties: { components: { type: 'array', maxItems: 20, items: { type: 'object', required: ['componentType', 'componentName', 'amount'], properties: { componentType: { type: 'string', enum: ['earning', 'deduction'] }, componentName: { type: 'string' }, amount: { type: 'number', exclusiveMinimum: 0 }, notes: { type: 'string' } } } } } } } } },
         responses: { 200: { description: 'Item terbaru' }, 400: { description: 'Validasi / net negatif' }, 409: { description: 'Bukan draft' } } },
     },
     '/payrolls/{id}/finalize': {
-      put: { tags: ['Payroll'], summary: 'Kunci nominal (Finance)', description: 'Permission: payroll:create. `draft` → `finalized`; nominal terkunci (bahan transfer bank). Tanpa jurnal.',
+      put: { tags: ['Payroll'], summary: 'Kunci nominal (Finance)', description: 'Permission: payroll:create. `draft` → `finalized`; nominal terkunci (bahan transfer bank). Tanpa jurnal. 409 kalau potongan kasbon sudah basi (kasbon baru cair / payroll lain batal sejak draft disusun) — tarik ulang dulu.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'Dikunci' }, 409: { description: 'Bukan draft / tanpa karyawan' } } },
     },
     '/payrolls/{id}/cancel': {
@@ -3014,7 +3070,7 @@ const swaggerSpec = {
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } } } } }, responses: { 200: { description: 'Dibatalkan' }, 409: { description: 'Sudah dibayar / dibatalkan' } } },
     },
     '/payrolls/{id}/pay': {
-      put: { tags: ['Payroll'], summary: 'Tandai sudah dibayar (Finance)', description: 'Permission: payroll:pay. `finalized` → `paid`. Jurnal bertanggal `paymentDate`: Dr Beban Gaji Karyawan Tetap / Cr Kas/Bank Induk Finance sebesar total net. `paymentDate` tidak di masa depan, tidak di bulan tertutup. Bukti opsional 0–10 file di `proofs`. Tanpa pemisahan tugas (ERD: Finance sendiri, F28).',
+      put: { tags: ['Payroll'], summary: 'Tandai sudah dibayar (Finance)', description: 'Permission: payroll:pay. `finalized` → `paid`. Jurnal bertanggal `paymentDate`: Dr Beban Gaji Karyawan Tetap (net + potongan kasbon) / Cr Piutang Karyawan 1-1300 (potongan kasbon, F34) / Cr Kas/Bank Induk Finance (net). `paymentDate` tidak di masa depan, tidak di bulan tertutup. Bukti opsional 0–10 file di `proofs`. Tanpa pemisahan tugas (ERD: Finance sendiri, F28).',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
         requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['paymentDate'], properties: { paymentDate: { type: 'string', format: 'date' }, paymentReference: { type: 'string' }, notes: { type: 'string' }, proofs: { type: 'array', maxItems: 10, items: { type: 'string', format: 'binary' } } } } } } },
         responses: { 200: { description: 'Dibayar + jurnal' }, 409: { description: 'Bukan finalized / bulan tertutup' } } },
@@ -3022,6 +3078,48 @@ const swaggerSpec = {
     '/payrolls/{id}/void': {
       put: { tags: ['Payroll'], summary: 'Batalkan payroll yang sudah dibayar (koreksi)', description: 'Permission: payroll:pay. `paid` → `voided` + jurnal balik bertanggal hari ini (F6). Koreksi = buat payroll pengganti bulan sama dengan `replacesPayrollId`, lalu finalize & pay ulang.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } } } } }, responses: { 200: { description: 'Dibatalkan + jurnal balik' }, 409: { description: 'Bukan paid' } } },
+    },
+
+    // ========================================
+    // 11. KASBON KARYAWAN TETAP & PEKERJA HARIAN — plan-divisi-finance.md F30–F35 (26 & 30 Nov 2026)
+    // ========================================
+    '/cash-advances': {
+      get: { tags: ['Cash Advances'], summary: 'Daftar kasbon', description: 'Permission: cash-advance:read. Setiap baris: `borrowerType` (employee|worker), `employee` atau `projectWorker`, dan saldo turunan: `deductedAmount` (lunas: payroll `paid` / klaim upah berbukti bayar `validated`), `scheduledAmount` (terpesan payroll draft/finalized / klaim aktif belum lunas), `outstandingAmount` (= amount − deducted, hanya `approved`), `isSettled`. `outstanding=true` = approved yang belum lunas.',
+        parameters: [{ $ref: '#/components/parameters/PageParam' }, { $ref: '#/components/parameters/LimitParam' }, { $ref: '#/components/parameters/SearchParam' },
+          { in: 'query', name: 'status', schema: { type: 'string', enum: ['submitted', 'approved', 'rejected', 'cancelled', 'voided'] } },
+          { in: 'query', name: 'employeeId', schema: { type: 'integer' } },
+          { in: 'query', name: 'projectWorkerId', schema: { type: 'integer' } },
+          { in: 'query', name: 'borrowerType', schema: { type: 'string', enum: ['employee', 'worker'] } },
+          { in: 'query', name: 'outstanding', schema: { type: 'string', enum: ['true', 'false'] } }],
+        responses: { 200: { description: 'Paginated' } } },
+      post: { tags: ['Cash Advances'], summary: 'Ajukan kasbon (Admin)',
+        description: 'Permission: cash-advance:create (Admin). Tepat satu peminjam: `employeeId` (karyawan aktif bergaji) XOR `projectWorkerId` (pekerja dengan penugasan aktif) — keduanya/tidak ada → 400. Plafon: sisa kasbon approved + pengajuan submitted + nominal ini ≤ 100% gaji pokok berlaku (karyawan, F32) / 7 × upah harian tertinggi dari penugasan aktif (pekerja, F35) — pesan 409 tanpa angka (F29: pengaju tidak boleh menyimpulkan gaji). Kode KSB-NNNNNN. Langsung masuk antrean Finance (`approval_queue`, source `cash_advance`).',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['amount', 'reason'], properties: { employeeId: { type: 'integer' }, projectWorkerId: { type: 'integer' }, amount: { type: 'number', exclusiveMinimum: 0 }, reason: { type: 'string' } } } } } },
+        responses: { 201: { description: 'Kasbon submitted' }, 400: { description: 'Validasi / field sistem dikirim / peminjam bukan tepat satu' }, 404: { description: 'Karyawan/pekerja tidak ada' }, 409: { description: 'Karyawan keluar / tanpa gaji / pekerja tidak bertugas / melebihi plafon' } } },
+    },
+    '/cash-advances/{id}': {
+      get: { tags: ['Cash Advances'], summary: 'Detail kasbon', description: 'Permission: cash-advance:read. + `deductions[]` — `{ sourceType: "payroll", payrollId, payrollCode, period, payrollStatus, isPaid, amount }` atau `{ sourceType: "labor_wage_claim", claimId, claimCode, period, claimStatus, isPaid, amount }` + `proofs[].fileId` + jurnal ringkas. Pemegang `compensation:read` menerima selama `submitted`: `limit { basis: base_salary|weekly_wage, limitAmount, baseSalary? | dailyWage? + days?, otherOutstanding, available }`.',
+        parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'Detail' }, 404: { description: 'Tidak ditemukan' } } },
+    },
+    '/cash-advances/{id}/cancel': {
+      put: { tags: ['Cash Advances'], summary: 'Batalkan pengajuan (pengaju)', description: 'Permission: cash-advance:create. Hanya `submitted` dan hanya pengajunya (403).',
+        parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } } } } }, responses: { 200: { description: 'cancelled' }, 403: { description: 'Bukan pengaju' }, 409: { description: 'Sudah diputuskan' } } },
+    },
+    '/cash-advances/{id}/approve': {
+      put: { tags: ['Cash Advances'], summary: 'Setujui = cairkan (Finance)', description: 'Permission: cash-advance:approve. `submitted` → `approved`. Nominal TIDAK bisa diubah (`amount` dikirim → 400; tolak bila tidak sesuai, F31). Bukti pencairan WAJIB 1–10 di `proofs`. `disbursementDate` ≤ hari ini dan ≥ tanggal pengajuan, tidak di bulan tertutup. Plafon dicek ulang (tanpa pengajuan lain yang masih submitted). Jurnal bertanggal `disbursementDate`: Dr Piutang Karyawan 1-1300 / Cr Kas/Bank Induk Finance. Pengaju tidak boleh menyetujui sendiri (403).',
+        parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
+        requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['disbursementDate', 'proofs'], properties: {
+          disbursementDate: { type: 'string', format: 'date' }, paymentMethod: { type: 'string', enum: ['transfer', 'cash', 'giro', 'other'] }, paymentReference: { type: 'string' }, notes: { type: 'string' },
+          proofs: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', format: 'binary' } } } } } } },
+        responses: { 200: { description: 'approved + jurnal' }, 400: { description: 'Tanpa bukti / amount dikirim / tanggal tidak sah' }, 403: { description: 'Pengaju sendiri' }, 409: { description: 'Bukan submitted / melebihi plafon / bulan tertutup' } } },
+    },
+    '/cash-advances/{id}/reject': {
+      put: { tags: ['Cash Advances'], summary: 'Tolak (Finance)', description: 'Permission: cash-advance:approve. `submitted` → `rejected`; alasan wajib di `notes`.',
+        parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['notes'], properties: { notes: { type: 'string' } } } } } }, responses: { 200: { description: 'rejected' }, 409: { description: 'Bukan submitted' } } },
+    },
+    '/cash-advances/{id}/void': {
+      put: { tags: ['Cash Advances'], summary: 'Void kasbon yang sudah cair (koreksi)', description: 'Permission: cash-advance:approve. `approved` → `voided` + jurnal balik hari ini (F6) — hanya selama belum dipotong di payroll aktif (draft/finalized/paid) atau klaim upah aktif (submitted/waiting_finance_approval/approved); batalkan sumbernya dulu (409).',
+        parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } } } } }, responses: { 200: { description: 'voided + jurnal balik' }, 409: { description: 'Bukan approved / sudah dipotong payroll aktif' } } },
     },
   }
 };

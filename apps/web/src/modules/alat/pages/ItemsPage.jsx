@@ -110,7 +110,7 @@ export default function ItemsPage({ onBackToModules, onSignOut, onViewDetails })
           <div className="mb-6 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-3 sm:gap-4">
             <StatCard label="Total Equipment Units" value={items.length} tone="blue" />
             <StatCard label="Maintenance Due" value={items.filter((item) => item.status === 'maintenance').length} tone="amber" />
-            <StatCard label="Available for Dispatch" value={items.filter((item) => item.status === 'operational').length} tone="green" />
+            <StatCard label="Operasional" value={items.filter((item) => item.status === 'operational').length} tone="green" />
           </div>
 
           {successMessage && <div className="mb-4 rounded-lg border border-leaf-200 bg-leaf-50 p-3 text-xs text-leaf-700" role="status">{successMessage}</div>}

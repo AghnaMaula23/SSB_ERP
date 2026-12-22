@@ -25,6 +25,10 @@ const { ACCOUNTS } = require('../finance-accounting/accounts.js');
 //
 // Satu bukti AKTIF (submitted/validated) per klaim: dicek di bawah kunci baris
 // klaim (FOR UPDATE), partial unique index di migrasi sebagai penjaga terakhir.
+//
+// Kasbon pekerja (plan Finance F35): `paidAmount` = uang yang benar-benar diserahkan (net setelah
+// potongan kasbon klaim); selisih dibanding `netAmount`. Validasi melunasi potongan itu: jurnal
+// Dr Beban Upah (dibayar + kasbon) / Cr Piutang Karyawan (kasbon) / Cr Kas (dibayar).
 // ============================================================
 
 const PROOF_DOC_TYPE = 'LPP';
@@ -57,7 +61,9 @@ const LIST_INCLUDE = {
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
-const shapeClaim = (claim, totalAmount) => ({
+const NO_TOTALS = { totalAmount: 0, advanceDeductionTotal: 0, netAmount: 0 };
+
+const shapeClaim = (claim, { totalAmount, advanceDeductionTotal, netAmount }) => ({
   id: claim.id,
   claimCode: claim.claimCode,
   status: claim.status,
@@ -66,19 +72,21 @@ const shapeClaim = (claim, totalAmount) => ({
   periodStart: toDateOnly(claim.periodStart),
   periodEnd: toDateOnly(claim.periodEnd),
   totalAmount,
+  advanceDeductionTotal,
+  netAmount,
 });
 
-const shapeHeader = (row, totalAmount) => {
+const shapeHeader = (row, totals) => {
   const paidAmount = toNumber(row.paidAmount);
   return {
     id: row.id,
     proofCode: row.proofCode,
     laborWageClaimId: row.fieldLaborWageClaimId,
-    claim: shapeClaim(row.claim, totalAmount),
+    claim: shapeClaim(row.claim, totals),
     paymentDate: toDateOnly(row.paymentDate),
     paidAmount,
-    // Hanya ditampilkan (L8) — negatif = dibayar melebihi klaim
-    difference: round2(totalAmount - paidAmount),
+    // Hanya ditampilkan (L8) — dibanding net setelah kasbon; negatif = dibayar melebihi
+    difference: round2(totals.netAmount - paidAmount),
     receiverName: row.receiverName,
     notes: row.notes,
     status: row.status,
@@ -88,9 +96,9 @@ const shapeHeader = (row, totalAmount) => {
 };
 
 const shapeDetail = async (row) => {
-  const totalAmount = (await claimTotalsOf([row.fieldLaborWageClaimId])).get(row.fieldLaborWageClaimId)?.totalAmount ?? 0;
+  const totals = (await claimTotalsOf([row.fieldLaborWageClaimId])).get(row.fieldLaborWageClaimId) ?? NO_TOTALS;
   return {
-    ...shapeHeader(row, totalAmount),
+    ...shapeHeader(row, totals),
     validatedBy: shapeActor(row.validatedByUser),
     validatedAt: row.validatedAt,
     financeNotes: row.financeNotes,
@@ -130,7 +138,7 @@ const list = async ({ page = 1, limit = 20, laborWageClaimId, subProjectId, stat
   const totals = await claimTotalsOf([...new Set(rows.map((r) => r.fieldLaborWageClaimId))]);
   return {
     data: rows.map((row) => ({
-      ...shapeHeader(row, totals.get(row.fieldLaborWageClaimId)?.totalAmount ?? 0),
+      ...shapeHeader(row, totals.get(row.fieldLaborWageClaimId) ?? NO_TOTALS),
       fileCount: row._count.files,
     })),
     total, page, limit,
@@ -151,6 +159,11 @@ const create = async (payload, uploads, userId) => {
     throw httpError(`Klaim ${claim.claimCode} berstatus "${claim.status}" — bukti bayar hanya untuk klaim yang sudah disetujui Finance`, 409);
   }
   const paymentDate = assertNotFuture(payload.paymentDate, 'Tanggal bayar');
+  // Bayar 0 hanya sah bila seluruh upah klaim habis untuk kasbon (F35)
+  if (!(Number(payload.paidAmount) > 0)) {
+    const { netAmount } = (await claimTotalsOf([claimId])).get(claimId) ?? NO_TOTALS;
+    if (netAmount > 0) throw httpError('Nominal bayar harus lebih dari 0', 400);
+  }
 
   const row = await fileService.withUploadedFiles(uploads, { prefix: FILE_PREFIX, userId }, async (tx, files) => {
     await assertContextOpen(tx, { subProjectId: claim.subProjectId });
@@ -195,7 +208,8 @@ const transition = async (row, data, { from = 'submitted', after } = {}) => {
 /**
  * Jurnal Beban Upah Harian Project (plan Finance 1c): Dr Beban Upah Harian Project /
  * Cr Kas/Bank sebesar paid_amount (uang yang benar-benar keluar, L8), bertanggal
- * payment_date. Dipakai juga skrip backfill (gl-backfill.js).
+ * payment_date. Potongan kasbon klaim (F35) menambah beban dan melunasi Piutang Karyawan.
+ * Dipakai juga skrip backfill (gl-backfill.js).
  */
 const postProofJournal = async (tx, proofId, userId) => {
   const proof = await tx.fieldLaborWagePaymentProof.findUnique({
@@ -204,13 +218,16 @@ const postProofJournal = async (tx, proofId, userId) => {
       claim: { select: { claimCode: true, subProjectId: true, subProject: { select: { constructionProjectId: true } } } } },
   });
   const amount = toNumber(proof.paidAmount);
+  const { _sum } = await tx.fieldLaborWageClaimDeduction.aggregate({ where: { claim: { paymentProofs: { some: { id: proofId } } } }, _sum: { amount: true } });
+  const advances = toNumber(_sum.amount ?? 0);
   return postJournal(tx, {
     sourceType: 'labor_payment_proof', sourceId: proofId,
     journalDate: proof.paymentDate,
     description: `Bayar upah ${proof.claim.claimCode} (bukti ${proof.proofCode})`,
     lines: [
-      { account: ACCOUNTS.EXPENSE_DAILY_WAGES, debit: amount },
-      { account: ACCOUNTS.CASH, credit: amount },
+      { account: ACCOUNTS.EXPENSE_DAILY_WAGES, debit: round2(amount + advances) },
+      ...(advances > 0 ? [{ account: ACCOUNTS.EMPLOYEE_ADVANCE, credit: advances, description: 'Potongan kasbon pekerja' }] : []),
+      ...(amount > 0 ? [{ account: ACCOUNTS.CASH, credit: amount }] : []),
     ],
     context: { constructionProjectId: proof.claim.subProject.constructionProjectId, subProjectId: proof.claim.subProjectId },
     userId,

@@ -1,3 +1,5 @@
+import { Notice } from '../modules/admin/project/components/ProjectUi.jsx';
+
 const modules = [
   { id: 'admin/projects', title: 'Admin Division', description: 'Manage construction projects, sub-project contracts, and progress validation.', icon: '▦', tone: 'brand' },
   { id: 'alat/items', title: 'Divisi Alat', description: 'Manage equipment inventory, active issues, and maintenance.', icon: '⚒', tone: 'leaf' },
@@ -15,7 +17,7 @@ const moduleTone = {
   slate: 'bg-slate-100 text-slate-700 border-slate-200',
 };
 
-export default function ModuleSelection({ user = {}, onSelectModule, onSignOut }) {
+export default function ModuleSelection({ user = {}, notice = '', onDismissNotice, onSelectModule, onSignOut }) {
   const currentUser = user || {};
   // Tanpa bypass super_admin (backlog E3): permission dari /api/auth/me sudah
   // mencerminkan hak akses sebenarnya, termasuk `*:read` milik super_admin.
@@ -51,6 +53,7 @@ export default function ModuleSelection({ user = {}, onSelectModule, onSignOut }
         </header>
 
         <section className="my-auto py-12">
+          <Notice tone="warning" onDismiss={onDismissNotice}>{notice}</Notice>
           <div className="mb-8 max-w-xl">
             <span className="text-xs font-bold uppercase tracking-wider text-brand-700">Workspace Portal</span>
             <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Select a Division</h1>

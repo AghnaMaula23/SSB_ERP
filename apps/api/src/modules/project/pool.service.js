@@ -51,8 +51,6 @@ const shapePoolItem = (row) => ({
   equipmentItem: row.equipmentItem
     ? { id: row.equipmentItem.id, assetCode: row.equipmentItem.assetCode, currentStatus: row.equipmentItem.currentStatus }
     : undefined,
-  requestedQuantity: row.requestedQuantity,
-  approvedQuantity: row.approvedQuantity,
   status: row.status,
   operatorName: row.operatorName,
   createdAt: row.createdAt,
@@ -208,9 +206,6 @@ const findPoolItemOrFail = async (poolId, id) => {
 /**
  * Divisi Alat memasukkan item langsung, tanpa Request Alat. Status awal
  * `available`: tidak ada permintaan yang menunggu disetujui.
- * `requestedQuantity`/`approvedQuantity` kolom sisa ERD yang dijadwalkan
- * di-drop (tahap contract) — keputusan kuantitas hidup di
- * equipment_request_items. Sampai itu, keduanya disamakan.
  */
 const addItem = async (poolId, payload) => {
   const pool = await findPoolOrFail(poolId);
@@ -218,7 +213,7 @@ const addItem = async (poolId, payload) => {
     throw httpError(`Pool berstatus "${pool.status}", tidak bisa ditambah item`, 409);
   }
 
-  const { equipmentTypeId, equipmentItemId, requestedQuantity = 1 } = payload;
+  const { equipmentTypeId, equipmentItemId } = payload;
 
   const type = await prisma.equipmentType.findUnique({ where: { id: equipmentTypeId } });
   if (!type) throw httpError(`Jenis alat dengan ID ${equipmentTypeId} tidak ditemukan`, 404);
@@ -232,8 +227,6 @@ const addItem = async (poolId, payload) => {
       equipmentPoolId: poolId,
       equipmentTypeId,
       equipmentItemId: equipmentItemId ?? null,
-      requestedQuantity,
-      approvedQuantity: requestedQuantity,
       status: 'available',
     },
     include: { equipmentType: true, equipmentItem: { select: { id: true, assetCode: true, currentStatus: true } } },
@@ -320,7 +313,7 @@ const setItemOperator = async (poolId, id, operatorName) => {
     throw httpError(`Kontrak rental ${pool.externalRentalProject.rentalProjectCode} berstatus "${pool.externalRentalProject.status}", datanya terkunci`, 409);
   }
   const poolItem = await findPoolItemOrFail(poolId, id);
-  if (['rejected', 'cancelled'].includes(poolItem.status)) {
+  if (poolItem.status === 'cancelled') {
     throw httpError(`Pool item berstatus "${poolItem.status}", tidak bisa diberi operator`, 409);
   }
 

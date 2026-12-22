@@ -5,6 +5,7 @@ const { nextDocumentNumber } = require('../../utils/document-number.js');
 const { claimTransition } = require('../../utils/status-transition.js');
 const { assertContextOpen } = require('../project/context-lock.js');
 const { toNumber, toDateOnly, shapeActor, ACTOR_SELECT } = require('../../utils/shape.js');
+const { snapshotClaimDeductions } = require('../cash-advance/cash-advance.service.js');
 
 // ============================================================
 // KLAIM UPAH PEKERJA (docs/claude_knowledge/plan-divisi-lapangan.md L5–L8).
@@ -25,6 +26,11 @@ const { toNumber, toDateOnly, shapeActor, ACTOR_SELECT } = require('../../utils/
 // Satu log hanya di satu klaim aktif. Dijaga dengan mengunci baris log FOR UPDATE:
 // dua klaim bersamaan antre di baris yang sama, dan ubah/hapus log (yang juga
 // mengunci barisnya) tidak bisa menyelip di antara snapshot dan simpan.
+//
+// Kasbon pekerja (plan Finance F35): saat klaim dibuat, potongan kasbon tiap pekerja DISALIN
+// (`snapshotClaimDeductions`) — lunas penuh, dibatasi upah orang itu di klaim. Lapangan membayar
+// `netAmount` (total − potongan); jurnal bukti bayar memecah Beban Upah ke Piutang Karyawan.
+// Klaim ditolak/batal = potongan lepas (kasbon kembali bisa dipotong klaim berikutnya).
 // ============================================================
 
 const CLAIM_DOC_TYPE = 'LWC';
@@ -52,6 +58,7 @@ const DETAIL_INCLUDE = {
     include: { projectWorker: { select: { bankName: true, accountNumber: true, accountName: true } } },
   },
   paymentProofs: { select: PROOF_SELECT, orderBy: { id: 'asc' } },
+  advanceDeductions: { include: { cashAdvance: { select: { id: true, advanceCode: true, projectWorkerId: true } } }, orderBy: { id: 'asc' } },
 };
 
 const LIST_INCLUDE = {
@@ -79,21 +86,33 @@ const activePayment = (proofs) => {
 };
 
 /**
- * Total per klaim: Map(id → { totalAmount, workerCount, manDays }).
- * Rumus sama dengan shapeItem (P2: upah + lembur, tanpa pengali).
+ * Total per klaim: Map(id → { totalAmount, advanceDeductionTotal, netAmount, workerCount, manDays }).
+ * Rumus sama dengan shapeItem (P2: upah + lembur, tanpa pengali); net = total − potongan kasbon (F35).
  */
 const claimTotalsOf = async (ids, client = prisma) => {
   if (!ids.length) return new Map();
-  const rows = await client.$queryRaw`
-    SELECT field_labor_wage_claim_id AS id, SUM(daily_wage + overtime_amount) AS amount,
-      COUNT(DISTINCT project_worker_id)::int AS workers, COUNT(*)::int AS man_days
-    FROM field_labor_wage_claim_items
-    WHERE field_labor_wage_claim_id = ANY(${ids})
-    GROUP BY field_labor_wage_claim_id`;
-  return new Map(rows.map((r) => [r.id, { totalAmount: toNumber(r.amount), workerCount: r.workers, manDays: r.man_days }]));
+  const [rows, deductions] = await Promise.all([
+    client.$queryRaw`
+      SELECT field_labor_wage_claim_id AS id, SUM(daily_wage + overtime_amount) AS amount,
+        COUNT(DISTINCT project_worker_id)::int AS workers, COUNT(*)::int AS man_days
+      FROM field_labor_wage_claim_items
+      WHERE field_labor_wage_claim_id = ANY(${ids})
+      GROUP BY field_labor_wage_claim_id`,
+    client.$queryRaw`
+      SELECT field_labor_wage_claim_id AS id, SUM(amount) AS amount
+      FROM field_labor_wage_claim_deductions
+      WHERE field_labor_wage_claim_id = ANY(${ids})
+      GROUP BY field_labor_wage_claim_id`,
+  ]);
+  const cut = new Map(deductions.map((d) => [d.id, toNumber(d.amount)]));
+  return new Map(rows.map((r) => {
+    const totalAmount = toNumber(r.amount);
+    const advanceDeductionTotal = cut.get(r.id) ?? 0;
+    return [r.id, { totalAmount, advanceDeductionTotal, netAmount: round2(totalAmount - advanceDeductionTotal), workerCount: r.workers, manDays: r.man_days }];
+  }));
 };
 
-const EMPTY_TOTALS = { totalAmount: 0, workerCount: 0, manDays: 0 };
+const EMPTY_TOTALS = { totalAmount: 0, advanceDeductionTotal: 0, netAmount: 0, workerCount: 0, manDays: 0 };
 
 /** Filter Prisma `dailyLaborLog`: log yang punya baris di klaim aktif (L6). */
 const LOG_IN_ACTIVE_CLAIM = { items: { some: { wageClaimItems: { some: { claim: { status: { in: ACTIVE_STATUSES } } } } } } };
@@ -144,8 +163,8 @@ const shapeItem = (item) => {
   };
 };
 
-/** Rekap per orang untuk pemeriksa klaim: hari, upah, lembur, total, rekening tujuan. */
-const perWorkerOf = (items, bankByWorker = new Map()) => {
+/** Rekap per orang untuk pemeriksa klaim: hari, upah, lembur, total, potongan kasbon, dibayar, rekening tujuan. */
+const perWorkerOf = (items, deductions = [], bankByWorker = new Map()) => {
   const byWorker = new Map();
   for (const i of items) {
     const bank = bankByWorker.get(i.projectWorkerId);
@@ -159,6 +178,10 @@ const perWorkerOf = (items, bankByWorker = new Map()) => {
     w.totalOvertime = round2(w.totalOvertime + i.overtimeAmount);
     w.totalWage = round2(w.totalWage + i.totalWage);
     byWorker.set(i.projectWorkerId, w);
+  }
+  for (const w of byWorker.values()) {
+    w.advanceDeduction = round2(deductions.filter((d) => d.projectWorkerId === w.projectWorkerId).reduce((sum, d) => sum + d.amount, 0));
+    w.netWage = round2(w.totalWage - w.advanceDeduction);
   }
   return [...byWorker.values()].sort((a, b) => a.workerName.localeCompare(b.workerName));
 };
@@ -181,8 +204,17 @@ const shapeHeader = (row, totals) => ({
 
 const shapeDetail = (row) => {
   const items = row.items.map(shapeItem);
+  const advanceDeductions = row.advanceDeductions.map((d) => ({
+    cashAdvanceId: d.cashAdvance.id, advanceCode: d.cashAdvance.advanceCode, projectWorkerId: d.cashAdvance.projectWorkerId,
+    workerName: items.find((i) => i.projectWorkerId === d.cashAdvance.projectWorkerId)?.workerName ?? null,
+    amount: toNumber(d.amount),
+  }));
+  const totalAmount = round2(items.reduce((sum, i) => sum + i.totalWage, 0));
+  const advanceDeductionTotal = round2(advanceDeductions.reduce((sum, d) => sum + d.amount, 0));
   const totals = {
-    totalAmount: round2(items.reduce((sum, i) => sum + i.totalWage, 0)),
+    totalAmount,
+    advanceDeductionTotal,
+    netAmount: round2(totalAmount - advanceDeductionTotal),
     workerCount: new Set(items.map((i) => i.projectWorkerId)).size,
     manDays: items.length,
   };
@@ -192,8 +224,8 @@ const shapeDetail = (row) => {
   return {
     ...shapeHeader(row, totals),
     paidAmount,
-    // Hanya ditampilkan (L8) — negatif = dibayar melebihi klaim
-    difference: paidAmount === null ? null : round2(totals.totalAmount - paidAmount),
+    // Hanya ditampilkan (L8) — dibanding yang WAJIB dibayar (net setelah kasbon); negatif = lebih bayar
+    difference: paidAmount === null ? null : round2(totals.netAmount - paidAmount),
     adminValidatedBy: shapeActor(row.adminValidatedByUser),
     adminValidatedAt: row.adminValidatedAt,
     adminNotes: row.adminNotes,
@@ -204,7 +236,9 @@ const shapeDetail = (row) => {
     cancelledAt: row.cancelledAt,
     cancelReason: row.cancelReason,
     items,
-    perWorker: perWorkerOf(items, new Map(row.items.filter((i) => i.projectWorker).map((i) => [i.projectWorkerId, i.projectWorker]))),
+    advanceDeductions,
+    perWorker: perWorkerOf(items, advanceDeductions,
+      new Map(row.items.filter((i) => i.projectWorker).map((i) => [i.projectWorkerId, i.projectWorker]))),
     paymentProofs: row.paymentProofs.map(shapeProof),
   };
 };
@@ -242,6 +276,12 @@ const list = async ({ page = 1, limit = 20, subProjectId, status, paid }) => {
 };
 
 const getById = async (id) => shapeDetail(await findOrFail(id));
+
+/** Rekening pekerja di `perWorker` hanya untuk Finance (worker-bank:read) — controller yang memanggil. */
+const redactBank = (detail) => ({
+  ...detail,
+  perWorker: detail.perWorker.map(({ bankName, accountNumber, accountName, ...rest }) => rest),
+});
 
 // ============================================================
 // AJUKAN & BATAL
@@ -304,6 +344,8 @@ const create = async (payload, userId) => {
         },
       },
     });
+    // Kasbon pekerja dipotong dari klaim ini (F35) — disalin sekali, seperti baris log
+    await snapshotClaimDeductions(tx, created.id);
     return findOrFail(created.id, tx);
   });
   return shapeDetail(row);
@@ -395,5 +437,4 @@ const reject = async (id, { notes }, user) => {
 // bukti bayar; LOG_IN_ACTIVE_CLAIM dipakai juga syarat penutupan tahapan
 module.exports = {
   list, getById, create, cancel, validate, approve, reject,
-  activeClaimsOfLogs, assertLogUnclaimed, claimTotalsOf, ACTIVE_STATUSES, LOG_IN_ACTIVE_CLAIM,
-};
+  activeClaimsOfLogs, assertLogUnclaimed, claimTotalsOf, ACTIVE_STATUSES, LOG_IN_ACTIVE_CLAIM, redactBank };

@@ -4,7 +4,7 @@ const controller = require('./project.controller.js');
 const validate = require('../../middleware/validate.js');
 const { uploadMany } = require('../../middleware/upload.js');
 const { authenticate, authorize } = require('../../middleware/auth.js');
-const { changeGate, changeHandler } = require('../project-change/project-change.gate.js');
+const { authorizeStage, stageOf } = require('../stage-access/stage-access.guard.js');
 
 const router = Router();
 
@@ -96,13 +96,13 @@ const mountProjectType = (path, kind, { createRules, updateRules }) => {
   router.post(base, authorize('project:create'), kindMiddleware,
     validate(createRules), controller.createProject);
 
-  router.put(`${base}/:id`, changeGate('project.update'), kindMiddleware,
-    validate([idParam, ...updateRules]), changeHandler('project.update', controller.updateProject));
+  router.put(`${base}/:id`, authorize('project:update'), kindMiddleware,
+    validate([idParam, ...updateRules]), controller.updateProject);
 
   // Status diubah lewat endpoint sendiri, bukan lewat PUT — supaya perubahan
   // status tidak pernah terjadi sebagai efek samping edit data biasa.
-  router.put(`${base}/:id/status`, changeGate('project.status'), kindMiddleware,
-    validate([idParam, statusBodyRule(PROJECT_STATUSES)]), changeHandler('project.status', controller.changeProjectStatus));
+  router.put(`${base}/:id/status`, authorize('project:update'), kindMiddleware,
+    validate([idParam, statusBodyRule(PROJECT_STATUSES)]), controller.changeProjectStatus);
 };
 
 mountProjectType('construction', 'construction', {
@@ -191,14 +191,14 @@ router.get(`${SUB}/:id`, authorize('sub-project:read'),
 router.get('/construction/:projectId/sub-projects/:subProjectId/progress', authorize('sub-project:read'),
   validate([projectIdParam, subProjectIdParam]), controller.subProjectProgress);
 
-router.post(SUB, changeGate('sub-project.create'),
+router.post(SUB, authorize('sub-project:create'),
   validate([projectIdParam,
     body('subProjectType').isIn(SUB_PROJECT_TYPES)
       .withMessage(`subProjectType harus salah satu dari: ${SUB_PROJECT_TYPES.join(', ')}`),
     ...subProjectContractRules]),
-  changeHandler('sub-project.create', controller.createSubProject));
+  controller.createSubProject);
 
-router.put(`${SUB}/:id`, changeGate('sub-project.update'),
+router.put(`${SUB}/:id`, authorize('sub-project:update'),
   validate([projectIdParam, idParam,
     // Tipe tahapan immutable — dia bagian dari identitas unique-nya bersama project
     body('subProjectType').not().exists()
@@ -207,11 +207,11 @@ router.put(`${SUB}/:id`, changeGate('sub-project.update'),
     body('volumeUnit').optional().trim().notEmpty().withMessage('volumeUnit tidak boleh kosong')
       .isLength({ max: 30 }).withMessage('volumeUnit maksimal 30 karakter'),
     ...subProjectContractRules.slice(2)]),
-  changeHandler('sub-project.update', controller.updateSubProject));
+  controller.updateSubProject);
 
-router.put(`${SUB}/:id/status`, changeGate('sub-project.status'),
+router.put(`${SUB}/:id/status`, authorize('sub-project:update'),
   validate([projectIdParam, idParam, statusBodyRule(SUB_PROJECT_STATUSES)]),
-  changeHandler('sub-project.status', controller.changeSubProjectStatus));
+  controller.changeSubProjectStatus);
 
 // ============================================================
 // DAILY PROGRESS — /api/projects/sub-projects/:subProjectId/progress-logs
@@ -247,16 +247,16 @@ router.get(LOGS, authorize('progress:read'),
 router.get(`${LOGS}/:id`, authorize('progress:read'),
   validate([subProjectIdParam, idParam]), controller.detailProgressLog);
 
-router.post(LOGS, changeGate('progress.create'),
+router.post(LOGS, authorizeStage('progress:create', stageOf.param('subProjectId')),
   validate([subProjectIdParam,
     body('progressDate').isISO8601().withMessage('progressDate wajib diisi dan harus tanggal ISO (YYYY-MM-DD)'),
     body('realizedVolume').isFloat({ min: 0 }).withMessage('realizedVolume wajib diisi dan tidak boleh negatif').toFloat(),
     body('notes').optional({ nullable: true }).trim(),
     ...fieldConditionRules,
     ...rejectSystemManaged('status', 'validatedBy', 'validatedAt', 'createdBy')]),
-  changeHandler('progress.create', controller.createProgressLog));
+  controller.createProgressLog);
 
-router.put(`${LOGS}/:id`, changeGate('progress.update'),
+router.put(`${LOGS}/:id`, authorizeStage('progress:create', stageOf.param('subProjectId')),
   validate([subProjectIdParam, idParam,
     // Tanggal immutable — dia identitas unique-nya bersama sub-project. Salah
     // tanggal berarti barisnya salah, bukan tanggalnya perlu digeser.
@@ -266,7 +266,7 @@ router.put(`${LOGS}/:id`, changeGate('progress.update'),
     body('notes').optional({ nullable: true }).trim(),
     ...fieldConditionRules,
     ...rejectSystemManaged('status', 'validatedBy', 'validatedAt')]),
-  changeHandler('progress.update', controller.updateProgressLog));
+  controller.updateProgressLog);
 
 /**
  * Gerbang validasi Admin — inilah yang memisahkan catatan lapangan dari angka
@@ -289,7 +289,6 @@ router.put(`${LOGS}/:id/validate`, authorize('progress:validate'),
 
 const OWNER_TYPES = ['construction_project', 'external_rental_project'];
 const POOL_STATUSES = ['draft', 'active', 'closed', 'cancelled'];
-const POOL_ITEM_STATUSES = ['pending', 'available', 'assigned', 'completed', 'rejected', 'cancelled'];
 const ALLOCATION_STATUSES = ['assigned', 'completed', 'returned', 'cancelled'];
 
 const poolIdParam = param('id').isInt({ min: 1 }).withMessage('id tidak valid').toInt();
@@ -321,8 +320,10 @@ router.post('/equipment-pools/:id/items', authorize('equipment-pool:update'),
   validate([poolIdParam,
     body('equipmentTypeId').isInt({ min: 1 }).withMessage('equipmentTypeId wajib diisi').toInt(),
     body('equipmentItemId').optional({ nullable: true }).isInt({ min: 1 }).withMessage('equipmentItemId harus angka').toInt(),
-    body('requestedQuantity').optional().isInt({ min: 1 }).withMessage('requestedQuantity minimal 1').toInt(),
-    ...rejectSystemManaged('approvedQuantity', 'status')]),
+    // Satu pool item = satu unit; kolom kuantitas pool item di-DROP Des 2026.
+    body(['requestedQuantity', 'approvedQuantity']).not().exists()
+      .withMessage('Pool item tidak punya kuantitas: satu pool item = satu unit alat'),
+    ...rejectSystemManaged('status')]),
   controller.addPoolItem);
 
 router.put('/equipment-pools/:id/items/:itemId/bind-unit', authorize('equipment-pool:update'),

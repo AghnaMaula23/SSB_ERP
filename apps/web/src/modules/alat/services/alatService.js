@@ -3,7 +3,7 @@ import { apiRequest } from '../../../services/api.js';
 const ALAT_API_PREFIX = import.meta.env.VITE_ALAT_API_PREFIX || '/api/equipment';
 
 export const EQUIPMENT_STATUS_OPTIONS = [
-  { value: 'operational', label: 'Available' },
+  { value: 'operational', label: 'Operasional' },
   { value: 'maintenance', label: 'Maintenance Due' },
   { value: 'retired', label: 'Retired' },
 ];

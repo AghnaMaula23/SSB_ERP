@@ -978,3 +978,98 @@ dan sudah tercatat di swagger.
 Aditif: `POST /api/chart-of-accounts` (`coa:create`) dan `PUT /api/chart-of-accounts/:id` (`coa:update`), plus field
 `isSystem` di daftar akun. Akun sistem (dipakai jurnal otomatis) tidak bisa diubah — tampilkan terkunci. Kode & jenis
 akun terkunci begitu akun dipakai jurnal (409); tidak ada hapus, hanya nonaktifkan. Plan Finance 8a.
+
+## E37. Data karyawan dikelola bersama Admin & Finance (26 November 2026)
+
+Tanpa perubahan bentuk API: role Finance kini memegang `employee:create` dan `employee:update` (perlu `db:seed`).
+Menu **Data Karyawan** di Divisi Finance (`#/finance/karyawan[/new|/:id]`) memakai ulang layar Master Karyawan Admin
+(prop `basePath`); daftar menampilkan rekening, detail menampilkan gaji pokok berlaku bila `currentCompensation` ada
+(menurut permission, F29). Pendahulu fitur kasbon karyawan (branch `feature/wages-and-debts`).
+
+## E38. Kasbon karyawan tetap (26 November 2026)
+
+Baru: `/api/cash-advances` (swagger tag Cash Advances, plan Finance F30–F34). Layar sudah dibuat:
+- Admin: menu **Kasbon** (`#/admin/kasbon[/new|/:id]`) — ajukan, pantau sisa utang, batalkan selama `submitted`.
+- Finance: tab **Kasbon** di Approvals (setuju = cair: tanggal cair + bukti wajib 1–10; tolak; void) dan menu
+  **Kasbon** (`#/finance/kasbon`, daftar + filter belum lunas).
+- Payroll: komponen ber-`cashAdvance` adalah potongan kasbon yang disusun sistem — tampil terkunci, JANGAN dikirim
+  ulang lewat `PUT /payrolls/:id/items/:itemId/components`. Finalisasi bisa 409 "tarik ulang" bila kasbon berubah.
+Plafon (gaji pokok) hanya tampil bila ada `limit` di detail (pemegang `compensation:read`).
+
+## E39. Kasbon pekerja harian (30 November 2026)
+
+Lanjutan E38 (plan Finance F35). Perubahan kontrak:
+- `POST /api/cash-advances`: peminjam **tepat satu** dari `employeeId` (karyawan tetap) atau `projectWorkerId`
+  (pekerja harian). Baris kasbon kini memuat `borrowerType` (`employee`|`worker`), `employee` **atau** `projectWorker`
+  (yang lain null). List menerima `borrowerType` dan `projectWorkerId`.
+- Detail kasbon: `deductions[]` punya `sourceType` (`payroll` | `labor_wage_claim`) dan `isPaid`; `limit` berbentuk
+  `{ basis, limitAmount, baseSalary? | dailyWage? + days?, otherOutstanding, available }` (dulu hanya `baseSalary`).
+- Klaim upah (`/api/labor-wage-claims`): tambahan `advanceDeductionTotal`, `netAmount`, `advanceDeductions[]`, dan per
+  pekerja `perWorker[].advanceDeduction` / `netWage`. Potongan disalin sistem saat klaim dibuat — tidak ada input FE.
+  **`difference` kini = `netAmount` − `paidAmount`** (dulu dibanding `totalAmount`).
+- Bukti bayar upah: Lapangan menyerahkan & mencatat `paidAmount` sebesar **`netAmount`** klaim; `claim.netAmount` ada di
+  respons bukti. `paidAmount` boleh 0 hanya bila `netAmount` 0.
+- Tampilkan di layar klaim upah (Lapangan/Admin/Finance) baris potongan kasbon per pekerja supaya mandor tahu yang
+  diserahkan ke tiap orang.
+
+## E40. Akses tahapan Admin menggantikan "Pengajuan ke Lapangan" (21 Desember 2026)
+
+Keputusan: `docs/keputusan-desain-approval-lapangan.md` bagian A. **Endpoint lama
+`/api/project-change-requests` dan jawaban 202 `meta.pendingApproval` DIHAPUS** — layar
+`ChangeRequest*Page.jsx` dan `PendingChangeToast.jsx` perlu diganti.
+- Admin kini menulis **langsung** (200/201, bukan 202): ubah header/status project, tambah/ubah/status
+  tahapan, master pekerja, penugasan pekerja.
+- Data lapangan per tahapan (progress, log tenaga kerja, jam kerja alat internal_project, mutasi stok)
+  untuk Admin: 403 `Butuh akses ke tahapan ini dari Divisi Lapangan` kalau belum punya akses. Tampilkan
+  tombol "Ajukan akses" (`POST /api/stage-access-grants { subProjectId, notes }`) dan sembunyikan/nonaktifkan
+  tombol input selama belum ada akses aktif. Cek akses: `GET /api/stage-access-grants?mine=true&subProjectId=..`
+  → ada baris `isActive: true`.
+- Lapangan: tab Approval Center "Akses Tahapan" = `GET /api/stage-access-grants?status=requested`
+  (terlama dulu); aksi `PUT /:id/approve` (notes opsional), `PUT /:id/reject` (notes WAJIB),
+  `PUT /:id/revoke` (reason WAJIB) di daftar akses `status=approved`.
+- Admin: daftar pengajuan sendiri, `PUT /:id/cancel` saat `requested`, `PUT /:id/revoke` untuk melepas akses.
+- Badge "akses berakhir" bila `status=approved` tapi `isActive=false` (tahapan sudah ditutup).
+- Setelah FE pindah: kabari BE untuk DROP tabel `project_change_requests` + permission `project-change:*`.
+
+## E41. Rekening pekerja harian hanya untuk Finance (21 Desember 2026)
+
+Keputusan pemilik: rekening pekerja = data Finance (pola F29 nominal gaji — ditentukan permission, bukan role).
+- `GET /api/workers`, `/api/workers/:id`, dan `perWorker[]` di detail klaim upah: `bankName`/`accountNumber`/`accountName`
+  **tidak dikirim** kecuali user memegang `worker-bank:read` (Finance; super_admin baca). Field-nya hilang, bukan null —
+  sembunyikan kolom rekening & tombol CSV transfer untuk role lain.
+- `POST/PUT /api/workers` **menolak** field rekening (400). Hapus isian rekening dari form pekerja Lapangan/Admin.
+- Finance mengisi lewat `PUT /api/workers/:id/bank-account { bankName, accountNumber, accountName }`
+  (`worker-bank:update`) — perlu layar/aksi di sisi Finance (mis. dari daftar pekerja atau detail klaim upah).
+
+## E42. Tarif per jam alat belum bisa diisi dari FE (21 Desember 2026)
+
+Ditemukan saat review 9bfb06c. API **sudah lengkap**, FE belum punya isiannya:
+- `POST /api/equipment/items` dan `PUT /api/equipment/items/:id` (`equipment:create`/`equipment:update`, Divisi Alat)
+  menerima `defaultHourlyRate` (angka ≥ 0, boleh null) dan `rateNotes` (teks). `rateUpdatedAt` diisi sistem — hanya
+  bergerak kalau nominal berubah; jangan dikirim.
+- Respons item sudah memuat `defaultHourlyRate`, `rateNotes`, `rateUpdatedAt`.
+- **Tambahkan** "Tarif per jam (Rp)" + "Catatan tarif" di `RegisterItemModal.jsx` dan form ubah di `ItemDetailPage.jsx`
+  (payload `handleSave` sekarang hanya `brand`/`model`/`equipmentTypeId`); tampilkan "Tarif terakhir diubah" dari `rateUpdatedAt`.
+- **Kenapa penting:** tanpa tarif, jam kerja alat di project KONSTRUKSI tidak bisa diklaim Divisi Alat (F19 — unit masuk
+  `missingRate`; `KasRequestPendapatanPage.jsx` sudah menyuruh "isi tarif per jam di master alat" padahal isiannya belum ada),
+  dan setiap tagihan rental wajib `rateNotes` karena tidak ada tarif default untuk dibandingkan.
+
+## E43. Harga PO kontrak supply jadi acuan tarif tagihan (22 Desember 2026)
+
+Keputusan pemilik (A): klien memesan daftar material + jumlah tetap; harga ditentukan saat kontrak/PO dibuat,
+pengiriman bertahap. `unitPrice` item kontrak supply = harga jual di PO **per kontrak** (bukan master harga).
+- `GET /api/income-records/billable` (supply): per material kini ada `suggestedRate` (harga PO, null kalau kosong /
+  di luar PO) dan `inContract`. **Isi otomatis** tarif dengan `suggestedRate`.
+- `POST/PUT /api/income-records` supply: `rateNotes` **WAJIB** (400) kalau tarif ≠ harga PO, atau material
+  `inContract: false`. Tampilkan isian "Alasan tarif" seperti tagihan rental (`IncomeFormPage.jsx` `needsNote`).
+- Kontrak tanpa item / item tanpa harga: bebas seperti sebelumnya.
+- Form kontrak supply: label `unitPrice` sebaiknya "Harga satuan di PO klien" — angka ini kini dipakai tagihan.
+
+## E44. Ringkasan Daftar Jurnal: tampilkan nilai bersih (22 Desember 2026)
+
+`GET /api/journal-entries` → `meta.summary` kini punya `activeAmount` (Σ debit jurnal AKTIF saja: bukan jurnal balik
+dan belum dibalik = efek nyata ke buku). `totalAmount` tetap bruto (termasuk pasangan pembalikan) supaya tetap sama
+dengan total kaki tabel. Saran di `GeneralLedgerPage.jsx`: kartu "Total Nilai Jurnal" menampilkan `activeAmount`
+dengan keterangan "jurnal aktif", dan bruto `totalAmount` cukup di kaki tabel. Tanpa ini, jurnal Rp1 jt yang di-void
+tampil sebagai Rp2 jt di kartu ringkasan.
+

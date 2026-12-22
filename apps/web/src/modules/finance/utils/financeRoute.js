@@ -23,11 +23,18 @@ const TAB_KEYS = FINANCE_TABS.map((tab) => tab.key);
  *   finance/pengeluaran            pengeluaran manual Finance
  *   finance/tutup-buku             tutup buku bulanan
  *   finance/pendapatan             verifikasi tagihan klien, pembayaran, klaim alat
- * Balikan `{ section, tab, recordId }` atau null.
+ *   finance/karyawan[/new|/:id]    master karyawan tetap + rekening (CRUD bersama Admin)
+ * Balikan `{ section, tab, recordId }` atau null (karyawan: tab = 'new' | null).
  */
 export function parseFinanceRoute(route) {
   const parts = String(route).split('/');
   if (parts[0] !== 'finance') return null;
+  if (parts[1] === 'karyawan') {
+    if (parts.length === 2) return { section: 'karyawan', tab: null, recordId: null };
+    if (parts.length === 3 && parts[2] === 'new') return { section: 'karyawan', tab: 'new', recordId: null };
+    if (parts.length === 3 && isId(parts[2])) return { section: 'karyawan', tab: null, recordId: Number(parts[2]) };
+    return null;
+  }
   const [, section, tab, id, ...extra] = parts;
   if (extra.length) return null;
   if (['upah', 'kas-alat', 'coa', 'gl', 'pengeluaran', 'tutup-buku', 'pendapatan'].includes(section) && parts.length === 2) return { section, tab: null, recordId: null };

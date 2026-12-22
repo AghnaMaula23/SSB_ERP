@@ -14,8 +14,11 @@ const ACTIVE = {
   false: { label: 'Keluar', className: 'bg-slate-100 text-slate-600 border-slate-200' },
 };
 
-/** Master karyawan tetap. Nominal gaji tidak di sini — dikelola Finance (F29). */
-export default function EmployeeListPage({ initialNotice }) {
+/**
+ * Master karyawan tetap — dipakai Admin (`admin/employees`) dan Finance (`finance/karyawan`).
+ * Nominal gaji tidak di daftar; detail menampilkannya menurut permission (F29).
+ */
+export default function EmployeeListPage({ initialNotice, basePath = 'admin/employees', division = 'Divisi Admin' }) {
   const [active, setActive] = useState('true');
   const [department, setDepartment] = useState('');
   const [search, setSearch] = useState('');
@@ -26,11 +29,11 @@ export default function EmployeeListPage({ initialNotice }) {
 
   return (
     <>
-      <Breadcrumb items={[{ label: 'Divisi Admin' }, { label: 'Master Karyawan' }]} />
+      <Breadcrumb items={[{ label: division }, { label: 'Master Karyawan' }]} />
       <PageHeader
         title="Master Karyawan"
         subtitle="Karyawan tetap yang digaji bulanan. Pekerja harian proyek dikelola di menu Pekerja. Gaji pokok ditetapkan Finance."
-        actions={<GuardedLink href="#/admin/employees/new" allowed={hasPermission('employee:create')} reason="Butuh izin employee:create">+ Tambah Karyawan</GuardedLink>}
+        actions={<GuardedLink href={`#/${basePath}/new`} allowed={hasPermission('employee:create')} reason="Butuh izin employee:create">+ Tambah Karyawan</GuardedLink>}
       />
       <Notice tone="success" onDismiss={() => setNotice('')}>{notice}</Notice>
       {error && <Notice tone="error">{error}</Notice>}
@@ -45,8 +48,11 @@ export default function EmployeeListPage({ initialNotice }) {
       <div className="table-container">
         <ResponsiveTable
           columns={[
-            { key: 'name', label: 'Karyawan', primary: true, render: (row) => <a href={`#/admin/employees/${row.id}`} className="font-semibold text-brand-700 hover:underline">{row.fullName}</a>, sub: (row) => row.employeeCode },
+            { key: 'name', label: 'Karyawan', primary: true, render: (row) => <a href={`#/${basePath}/${row.id}`} className="font-semibold text-brand-700 hover:underline">{row.fullName}</a>, sub: (row) => row.employeeCode },
             { key: 'dept', label: 'Bagian / Jabatan', render: (row) => <span className="text-xs">{DEPARTMENTS[row.department] || row.department}{row.positionName ? ` · ${row.positionName}` : ''}</span> },
+            { key: 'bank', label: 'Rekening', render: (row) => (row.accountNumber
+              ? <span className="text-xs"><span className="font-mono">{row.bankName ? `${row.bankName} · ` : ''}{row.accountNumber}</span>{row.accountName && <span className="block text-[11px] text-slate-400">a.n. {row.accountName}</span>}</span>
+              : <span className="text-xs text-amber-700">Belum diisi</span>) },
             { key: 'join', label: 'Masuk', render: (row) => <span className="whitespace-nowrap text-xs">{formatDate(row.joinDate)}{row.endDate ? ` – ${formatDate(row.endDate)}` : ''}</span> },
             { key: 'user', label: 'Akun', render: (row) => <span className="font-mono text-xs">{row.user?.username || '-'}</span> },
             { key: 'status', label: 'Status', align: 'center', render: (row) => <StatusBadge status={String(row.isActive)} map={ACTIVE} /> },

@@ -36,7 +36,8 @@ const managedFields = [
 const createRules = [
   body('laborWageClaimId').isInt({ min: 1 }).withMessage('laborWageClaimId wajib diisi').toInt(),
   body('paymentDate').isISO8601().withMessage('paymentDate wajib berupa tanggal ISO (YYYY-MM-DD)'),
-  body('paidAmount').isFloat({ gt: 0, max: 9999999999999 }).withMessage('paidAmount harus angka lebih dari 0').toFloat(),
+  // 0 hanya sah bila upah klaim habis untuk potongan kasbon (dicek service, F35)
+  body('paidAmount').isFloat({ min: 0, max: 9999999999999 }).withMessage('paidAmount harus angka 0 atau lebih').toFloat(),
   body('receiverName').optional({ values: 'falsy' }).isString().isLength({ max: 150 }).withMessage('receiverName maksimal 150 karakter'),
   body('notes').optional({ values: 'falsy' }).isString().isLength({ max: 5000 }).withMessage('notes maksimal 5000 karakter'),
   ...managedFields,

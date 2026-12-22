@@ -50,6 +50,10 @@ model User {
   projectChangesRequested ProjectChangeRequest[] @relation("ProjectChangeRequestedBy")
   projectChangesDecided   ProjectChangeRequest[] @relation("ProjectChangeDecidedBy")
 
+  stageAccessRequested SubProjectAccessGrant[] @relation("StageAccessRequestedBy")
+  stageAccessDecided   SubProjectAccessGrant[] @relation("StageAccessDecidedBy")
+  stageAccessRevoked   SubProjectAccessGrant[] @relation("StageAccessRevokedBy")
+
   allocationsAllocated SubProjectEquipmentAllocation[] @relation("AllocationAllocatedBy")
   allocationsReceived  SubProjectEquipmentAllocation[] @relation("AllocationReceivedBy")
 
@@ -113,6 +117,10 @@ model User {
   payrollsVoided                  Payroll[]                    @relation("PayrollVoidedBy")
   manualExpensesRecorded          FinanceManualExpense[]       @relation("ManualExpenseRecordedBy")
   manualExpensesVoided            FinanceManualExpense[]       @relation("ManualExpenseVoidedBy")
+  cashAdvancesRequested           CashAdvance[]                @relation("CashAdvanceRequestedBy")
+  cashAdvancesReviewed            CashAdvance[]                @relation("CashAdvanceReviewedBy")
+  cashAdvancesCancelled           CashAdvance[]                @relation("CashAdvanceCancelledBy")
+  cashAdvancesVoided              CashAdvance[]                @relation("CashAdvanceVoidedBy")
 
   @@map("users")
 }
@@ -397,8 +405,7 @@ model EquipmentMaintenanceSetting {
   maintenanceAspectId    Int                      @map("maintenance_aspect_id")
   // Ambang TIDAK disimpan per unit (16 Okt 2026): dibaca dari ambang jenis alat
   // lewat type_threshold_id. NULL = aspek ini tidak (lagi) berlaku untuk jenisnya,
-  // dan setting wajib nonaktif (CHECK). Kolom lama threshold_value masih ada di
-  // database (nullable, tidak dipakai) — DROP ditunda karena DB dev dipakai bersama.
+  // dan setting wajib nonaktif (CHECK). Kolom lama threshold_value di-DROP Des 2026.
   typeThresholdId        Int?                     @map("type_threshold_id")
   // Jam terpakai sejak servis terakhir. Ditambah otomatis oleh workhour log.
   currentValueSinceReset Decimal                  @default(0) @map("current_value_since_reset") @db.Decimal(12, 2)
@@ -466,7 +473,6 @@ model MaintenanceRecord {
   maintenanceDate       DateTime                @map("maintenance_date") @db.Date
   workhourAtMaintenance Decimal?                @map("workhour_at_maintenance") @db.Decimal(12, 2)
   actionDescription     String                  @map("action_description") @db.Text
-  performedBy           String?                 @map("performed_by") @db.VarChar(150)
   status                MaintenanceRecordStatus @default(completed)
   createdBy             Int?                    @map("created_by")
   createdAt             DateTime                @default(now()) @map("created_at")
@@ -924,12 +930,12 @@ enum EquipmentPoolOwnerType {
 /// approval Request Alat (atau langsung dari Divisi Alat), selalu `available`.
 /// Unit yang ditolak tercatat di equipment_request_items, bukan di sini.
 /// Dijadwalkan dibuang di tahap contract — lihat keputusan-desain-request-alat.md.
+// `pending`/`rejected` dibuang Des 2026: pool item lahir langsung `available`
+// saat Request Alat disetujui atau dimasukkan Divisi Alat.
 enum EquipmentPoolItemStatus {
-  pending
   available
   assigned
   completed
-  rejected
   cancelled
 
   @@map("equipment_pool_item_status")
@@ -1061,7 +1067,7 @@ model ExternalSupplyProjectItem {
   project      ExternalSupplyProject @relation(fields: [externalSupplyProjectId], references: [id], onDelete: Cascade)
   materialType MaterialType          @relation(fields: [materialTypeId], references: [id], onDelete: Restrict)
 
-  @@unique([externalSupplyProjectId, materialTypeId])
+  @@unique([externalSupplyProjectId, materialTypeId], map: "external_supply_project_items_external_supply_project_id_mat_ke")
   @@index([materialTypeId])
   @@map("external_supply_project_items")
 }
@@ -1121,6 +1127,7 @@ model SubProject {
   fieldRequests        FieldOperationalRequest[]
   fieldReports         FieldExpenseReport[]
   laborWageClaims      FieldLaborWageClaim[]
+  accessGrants         SubProjectAccessGrant[]
 
   fileFolders     ProjectFileFolder[]
   closingArchives ProjectClosingArchive[]
@@ -1230,18 +1237,15 @@ model EquipmentPool {
 /// `equipment_request_item_id` terisi kalau pool item lahir dari approval Request
 /// Alat; null kalau dimasukkan langsung oleh Divisi Alat.
 ///
-/// `requested_quantity`/`approved_quantity` di sini SISA ERD — keputusan
-/// kuantitas hidup di equipment_request_items. Dijadwalkan di-drop di tahap
-/// contract (menunggu konfirmasi tim), lihat keputusan-desain-request-alat.md.
+/// Tanpa kolom kuantitas: keputusan kuantitas hidup di equipment_request_items
+/// (`requested_quantity`/`approved_quantity` sisa ERD di-DROP Des 2026).
 model EquipmentPoolItem {
   id                     Int                     @id @default(autoincrement())
   equipmentPoolId        Int                     @map("equipment_pool_id")
   equipmentRequestItemId Int?                    @map("equipment_request_item_id")
   equipmentTypeId        Int                     @map("equipment_type_id")
   equipmentItemId        Int?                    @map("equipment_item_id")
-  requestedQuantity      Int                     @default(1) @map("requested_quantity")
-  approvedQuantity       Int                     @default(0) @map("approved_quantity")
-  status                 EquipmentPoolItemStatus @default(pending)
+  status                 EquipmentPoolItemStatus @default(available)
   // Operator yang ikut bersama unit rental. Satu nama per unit per kontrak,
   // diisi Divisi Alat. Hanya untuk pool rental — dijaga service.
   operatorName           String?                 @map("operator_name") @db.VarChar(150)
@@ -1698,6 +1702,7 @@ model File {
   incomePaymentOf IncomePaymentFile?
   payrollProofOf  PayrollPaymentFile?
   manualExpenseOf FinanceManualExpenseFile?
+  cashAdvanceOf   CashAdvanceFile?
   supplyLetterOf  ExternalSupplyProjectFile?
 
   @@index([status, trashedAt])
@@ -1977,6 +1982,7 @@ model ProjectWorker {
   assignments    SubProjectWorkerAssignment[]
   laborLogItems  DailyLaborLogItem[]
   wageClaimItems FieldLaborWageClaimItem[]
+  cashAdvances   CashAdvance[]
 
   @@index([fullName])
   @@map("project_workers")
@@ -2301,13 +2307,14 @@ model FieldLaborWageClaim {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  subProject            SubProject                   @relation(fields: [subProjectId], references: [id], onDelete: Restrict)
-  requestedByUser       User                         @relation("WageClaimRequestedBy", fields: [requestedBy], references: [id])
-  adminValidatedByUser  User?                        @relation("WageClaimAdminValidatedBy", fields: [adminValidatedBy], references: [id], onDelete: Restrict)
-  financeReviewedByUser User?                        @relation("WageClaimFinanceReviewedBy", fields: [financeReviewedBy], references: [id], onDelete: Restrict)
-  cancelledByUser       User?                        @relation("WageClaimCancelledBy", fields: [cancelledBy], references: [id], onDelete: Restrict)
+  subProject            SubProject                     @relation(fields: [subProjectId], references: [id], onDelete: Restrict)
+  requestedByUser       User                           @relation("WageClaimRequestedBy", fields: [requestedBy], references: [id])
+  adminValidatedByUser  User?                          @relation("WageClaimAdminValidatedBy", fields: [adminValidatedBy], references: [id], onDelete: Restrict)
+  financeReviewedByUser User?                          @relation("WageClaimFinanceReviewedBy", fields: [financeReviewedBy], references: [id], onDelete: Restrict)
+  cancelledByUser       User?                          @relation("WageClaimCancelledBy", fields: [cancelledBy], references: [id], onDelete: Restrict)
   items                 FieldLaborWageClaimItem[]
   paymentProofs         FieldLaborWagePaymentProof[]
+  advanceDeductions     FieldLaborWageClaimDeduction[]
 
   @@index([subProjectId, status])
   @@index([requestedBy])
@@ -2457,6 +2464,7 @@ enum JournalSourceType {
   labor_payment_proof
   payroll
   manual_expense
+  cash_advance
   journal_adjustment
   opening_balance
 
@@ -2797,6 +2805,7 @@ model Employee {
   user          User?                  @relation("UserEmployee")
   compensations EmployeeCompensation[]
   payrollItems  PayrollItem[]
+  cashAdvances  CashAdvance[]
 
   @@index([fullName])
   @@map("employees")
@@ -2916,12 +2925,16 @@ model PayrollItemComponent {
   componentName String               @map("component_name") @db.VarChar(100)
   amount        Decimal              @db.Decimal(18, 2)
   isSystem      Boolean              @default(false) @map("is_system")
+  /// Potongan kasbon yang dibuat sistem saat payroll disusun — bukan komponen manual.
+  cashAdvanceId Int?                 @map("cash_advance_id")
   notes         String?              @db.Text
   createdAt     DateTime             @default(now()) @map("created_at")
 
-  payrollItem PayrollItem @relation(fields: [payrollItemId], references: [id], onDelete: Cascade)
+  payrollItem PayrollItem  @relation(fields: [payrollItemId], references: [id], onDelete: Cascade)
+  cashAdvance CashAdvance? @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
 
   @@index([payrollItemId])
+  @@index([cashAdvanceId])
   @@map("payroll_item_components")
 }
 
@@ -2986,8 +2999,105 @@ model FinanceManualExpenseFile {
   @@map("finance_manual_expense_files")
 }
 
-/// Pengajuan perubahan data project oleh Admin yang menunggu persetujuan Divisi
-/// Lapangan (Approval Center Lapangan). Isi request disimpan apa adanya setelah
+// ============================================================
+// KASBON KARYAWAN TETAP (26 Nov 2026, plan Finance F30–F35)
+// Admin mengajukan, Finance menyetujui (= dana cair, bukti wajib) tanpa mengubah nominal.
+// Dipotong LUNAS dari payroll berikutnya (komponen payroll_item_components.cash_advance_id);
+// sisa utang DIHITUNG dari potongan di payroll `paid`, tidak disimpan.
+// ============================================================
+
+enum CashAdvanceStatus {
+  submitted
+  approved
+  rejected
+  cancelled
+  voided
+
+  @@map("cash_advance_status")
+}
+
+model CashAdvance {
+  id              Int               @id @default(autoincrement())
+  advanceCode     String            @unique @map("advance_code") @db.VarChar(50)
+  // Peminjam: karyawan tetap XOR pekerja harian (CHECK num_nonnulls di migrasi)
+  employeeId      Int?              @map("employee_id")
+  projectWorkerId Int?              @map("project_worker_id")
+  amount          Decimal           @db.Decimal(18, 2)
+  reason          String            @db.Text
+  status          CashAdvanceStatus @default(submitted)
+
+  requestedBy       Int       @map("requested_by")
+  financeReviewedBy Int?      @map("finance_reviewed_by")
+  financeReviewedAt DateTime? @map("finance_reviewed_at")
+  financeNotes      String?   @map("finance_notes") @db.Text
+
+  // Diisi saat approve (= pencairan); tanggal bisnis jurnal Dr Piutang Karyawan / Cr Kas
+  disbursementDate DateTime?            @map("disbursement_date") @db.Date
+  paymentMethod    IncomePaymentMethod? @map("payment_method")
+  paymentReference String?              @map("payment_reference") @db.VarChar(100)
+
+  cancelledBy  Int?      @map("cancelled_by")
+  cancelledAt  DateTime? @map("cancelled_at")
+  cancelReason String?   @map("cancel_reason") @db.Text
+  voidedBy     Int?      @map("voided_by")
+  voidedAt     DateTime? @map("voided_at")
+  voidReason   String?   @map("void_reason") @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  employee          Employee?                      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  projectWorker     ProjectWorker?                 @relation(fields: [projectWorkerId], references: [id], onDelete: Restrict)
+  requestedByUser   User                           @relation("CashAdvanceRequestedBy", fields: [requestedBy], references: [id], onDelete: Restrict)
+  reviewedByUser    User?                          @relation("CashAdvanceReviewedBy", fields: [financeReviewedBy], references: [id], onDelete: Restrict)
+  cancelledByUser   User?                          @relation("CashAdvanceCancelledBy", fields: [cancelledBy], references: [id], onDelete: Restrict)
+  voidedByUser      User?                          @relation("CashAdvanceVoidedBy", fields: [voidedBy], references: [id], onDelete: Restrict)
+  files             CashAdvanceFile[]
+  payrollDeductions PayrollItemComponent[]
+  claimDeductions   FieldLaborWageClaimDeduction[]
+
+  @@index([employeeId, status])
+  @@index([projectWorkerId, status])
+  @@index([status])
+  @@map("cash_advances")
+}
+
+/// Bukti pencairan WAJIB 1–10 per kasbon (dilampirkan Finance saat approve).
+model CashAdvanceFile {
+  id            Int      @id @default(autoincrement())
+  cashAdvanceId Int      @map("cash_advance_id")
+  fileId        Int      @unique @map("file_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  cashAdvance CashAdvance @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+  file        File        @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@index([cashAdvanceId])
+  @@map("cash_advance_files")
+}
+
+/// Potongan kasbon PEKERJA HARIAN di klaim upah (F35). Disalin sistem saat klaim dibuat:
+/// sisa kasbon approved yang belum terpesan klaim aktif lain, dibatasi upah orang itu di klaim.
+/// Klaim ditolak/batal = potongan lepas; lunas = klaim punya bukti bayar `validated`.
+model FieldLaborWageClaimDeduction {
+  id                    Int      @id @default(autoincrement())
+  fieldLaborWageClaimId Int      @map("field_labor_wage_claim_id")
+  cashAdvanceId         Int      @map("cash_advance_id")
+  amount                Decimal  @db.Decimal(18, 2)
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  claim       FieldLaborWageClaim @relation(fields: [fieldLaborWageClaimId], references: [id], onDelete: Restrict)
+  cashAdvance CashAdvance         @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+
+  @@unique([fieldLaborWageClaimId, cashAdvanceId])
+  @@index([cashAdvanceId])
+  @@map("field_labor_wage_claim_deductions")
+}
+
+/// TIDAK DIPAKAI LAGI (21 Des 2026) — digantikan sub_project_access_grants. Tabel
+/// & model dipertahankan sampai FE Rafi pindah ke /api/stage-access-grants; DROP
+/// TERTUNDA (backlog-fe). Riwayat: pengajuan perubahan data project oleh Admin yang
+/// menunggu persetujuan Divisi Lapangan (Approval Center Lapangan). Isi request disimpan apa adanya setelah
 /// lolos validator route, lalu DIJALANKAN ULANG lewat handler route yang sama saat
 /// disetujui — aturan bisnis tetap hidup di satu tempat (service modul sumber).
 /// Kolom project/tahapan hanya untuk filter & tampilan (tanpa FK: pengajuan tetap
@@ -3020,11 +3130,62 @@ model ProjectChangeRequest {
   updatedAt               DateTime  @updatedAt @map("updated_at")
 
   requestedByUser User  @relation("ProjectChangeRequestedBy", fields: [requestedBy], references: [id])
-  decidedByUser   User? @relation("ProjectChangeDecidedBy", fields: [decidedBy], references: [id])
+  decidedByUser   User? @relation("ProjectChangeDecidedBy", fields: [decidedBy], references: [id], onDelete: Restrict)
 
   @@index([status, requestedAt])
   @@index([requestedBy])
   @@index([constructionProjectId])
   @@index([subProjectId])
   @@map("project_change_requests")
+}
+
+// ============================================================
+// AKSES TAHAPAN ADMIN (21 Des 2026) — menggantikan project_change_requests.
+// Data lapangan milik Divisi Lapangan. Admin MENGAJUKAN akses ke satu tahapan; setelah
+// Lapangan menyetujui, Admin menulis LANGSUNG data lapangan tahapan itu (progress, log
+// tenaga kerja, jam kerja alat, mutasi stok) atas namanya sendiri. Akses berakhir saat
+// dicabut atau saat tahapan ditutup (completed/cancelled) — yang kedua DITURUNKAN dari
+// status tahapan, tidak disimpan.
+// ============================================================
+
+enum StageAccessStatus {
+  requested
+  approved
+  rejected
+  cancelled
+  revoked
+
+  @@map("stage_access_status")
+}
+
+model SubProjectAccessGrant {
+  id           Int               @id @default(autoincrement())
+  subProjectId Int               @map("sub_project_id")
+  userId       Int               @map("user_id")
+  status       StageAccessStatus @default(requested)
+  requestNotes String?           @map("request_notes") @db.Text
+  requestedAt  DateTime          @default(now()) @map("requested_at")
+
+  // Keputusan Lapangan (approve/reject) — reject wajib beralasan (CHECK)
+  decidedBy     Int?      @map("decided_by")
+  decidedAt     DateTime? @map("decided_at")
+  decisionNotes String?   @map("decision_notes") @db.Text
+
+  // Pencabutan oleh Lapangan atau dilepas sendiri oleh pemegangnya — alasan wajib (CHECK)
+  revokedBy    Int?      @map("revoked_by")
+  revokedAt    DateTime? @map("revoked_at")
+  revokeReason String?   @map("revoke_reason") @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  subProject    SubProject @relation(fields: [subProjectId], references: [id], onDelete: Restrict)
+  user          User       @relation("StageAccessRequestedBy", fields: [userId], references: [id], onDelete: Restrict)
+  decidedByUser User?      @relation("StageAccessDecidedBy", fields: [decidedBy], references: [id], onDelete: Restrict)
+  revokedByUser User?      @relation("StageAccessRevokedBy", fields: [revokedBy], references: [id], onDelete: Restrict)
+
+  // Satu pengajuan/akses hidup per (tahapan, user): partial unique index di migrasi
+  @@index([userId, status])
+  @@index([subProjectId, status])
+  @@map("sub_project_access_grants")
 }

@@ -35,6 +35,7 @@ const SOURCE_REFS = {
   equipment_income_claim: { model: 'equipmentIncomeClaim', code: 'claimCode', path: (id) => `/api/equipment-income-claims/${id}` },
   payroll: { model: 'payroll', code: 'payrollCode', path: (id) => `/api/payrolls/${id}` },
   manual_expense: { model: 'financeManualExpense', code: 'expenseCode', path: (id) => `/api/manual-expenses/${id}` },
+  cash_advance: { model: 'cashAdvance', code: 'advanceCode', path: (id) => `/api/cash-advances/${id}` },
   opening_balance: null,
 };
 
@@ -190,10 +191,12 @@ const list = async ({ page = 1, limit = 20, search, startDate, endDate, accountI
       { description: { contains: search, mode: 'insensitive' } },
     ] }),
   };
-  const [rows, total, amount, reversalCount, reversedCount] = await Promise.all([
+  const ACTIVE = { reversalOfJournalEntryId: null, reversedBy: { is: null } };
+  const [rows, total, amount, activeAmount, reversalCount, reversedCount] = await Promise.all([
     prisma.journalEntry.findMany({ where, include: LIST_INCLUDE, orderBy: [{ journalDate: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit }),
     prisma.journalEntry.count({ where }),
     prisma.journalEntryLine.aggregate({ where: { journalEntry: where }, _sum: { debit: true } }),
+    prisma.journalEntryLine.aggregate({ where: { journalEntry: { AND: [where, ACTIVE] } }, _sum: { debit: true } }),
     prisma.journalEntry.count({ where: { AND: [where, { reversalOfJournalEntryId: { not: null } }] } }),
     prisma.journalEntry.count({ where: { AND: [where, { reversedBy: { isNot: null } }] } }),
   ]);
@@ -202,7 +205,10 @@ const list = async ({ page = 1, limit = 20, search, startDate, endDate, accountI
   // Jurnal asli yang sudah dibalik + jurnal baliknya saling meniadakan; sisanya = aktif.
   const summary = {
     journalCount: total,
+    // Bruto: Σ debit SEMUA baris di tabel (termasuk pasangan pembalikan) — sama dengan total kaki tabel
     totalAmount: round2(toNumber(amount._sum.debit ?? 0)),
+    // Bersih: jurnal aktif saja (bukan jurnal balik, belum dibalik) — efek nyata ke buku
+    activeAmount: round2(toNumber(activeAmount._sum.debit ?? 0)),
     reversalCount,
     reversedCount,
     activeCount: total - reversalCount - reversedCount,

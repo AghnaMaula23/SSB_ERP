@@ -11,6 +11,7 @@
 const ACCOUNTS = {
   CASH: '1-1100',
   RECEIVABLE: '1-1200',
+  EMPLOYEE_ADVANCE: '1-1300',
   OPENING_EQUITY: '3-1000',
   REVENUE_CONSTRUCTION: '4-1100',
   REVENUE_RENTAL: '4-1200',
@@ -27,6 +28,7 @@ const ACCOUNTS = {
 const CHART_OF_ACCOUNTS = [
   { accountCode: ACCOUNTS.CASH, accountName: 'Kas/Bank Induk Finance', accountType: 'asset', description: 'Semua uang keluar/masuk rekening perusahaan (satu akun, F5)' },
   { accountCode: ACCOUNTS.RECEIVABLE, accountName: 'Piutang Usaha', accountType: 'asset', description: 'Tagihan klien yang sudah diverifikasi dan belum dibayar' },
+  { accountCode: ACCOUNTS.EMPLOYEE_ADVANCE, accountName: 'Piutang Karyawan', accountType: 'asset', description: 'Kasbon yang sudah cair dan belum terpotong dari gaji yang dibayar' },
   { accountCode: ACCOUNTS.OPENING_EQUITY, accountName: 'Modal / Saldo Awal', accountType: 'equity', description: 'Lawan saldo awal saat GL mulai dipakai (Q3)' },
   { accountCode: ACCOUNTS.REVENUE_CONSTRUCTION, accountName: 'Pendapatan Kontrak Konstruksi', accountType: 'revenue', description: 'Tagihan progress tahapan konstruksi' },
   { accountCode: ACCOUNTS.REVENUE_RENTAL, accountName: 'Pendapatan Sewa Alat', accountType: 'revenue', description: 'Tagihan rental alat per jam kerja' },

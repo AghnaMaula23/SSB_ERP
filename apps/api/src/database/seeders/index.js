@@ -154,18 +154,27 @@ const PERMISSIONS = [
   // Payroll karyawan tetap (plan Finance G6). Admin mengelola master karyawan; nominal gaji
   // hanya Finance + super_admin (F29 — super_admin lewat kebijakan :read)
   { module: 'employee',     action: 'read',   label: 'Lihat master karyawan tetap (tanpa nominal gaji)' },
-  { module: 'employee',     action: 'create', label: 'Tambah karyawan tetap (Admin)' },
-  { module: 'employee',     action: 'update', label: 'Ubah data karyawan & catat karyawan keluar (Admin)' },
+  { module: 'employee',     action: 'create', label: 'Tambah karyawan tetap (Admin & Finance)' },
+  { module: 'employee',     action: 'update', label: 'Ubah data karyawan & catat karyawan keluar (Admin & Finance)' },
   { module: 'compensation', action: 'read',   label: 'Lihat riwayat gaji pokok karyawan' },
   { module: 'compensation', action: 'create', label: 'Tetapkan gaji pokok baru karyawan (Finance)' },
   { module: 'payroll',      action: 'read',   label: 'Lihat payroll bulanan karyawan tetap' },
   { module: 'payroll',      action: 'create', label: 'Buat, susun komponen, finalisasi, dan batalkan payroll (Finance)' },
   { module: 'payroll',      action: 'pay',    label: 'Tandai payroll dibayar & void (Finance) — menjurnal beban gaji' },
-  // Approval Center Lapangan: perubahan data project oleh Admin (header, tahapan, pekerja,
-  // progress, log tenaga kerja, jam kerja alat, stok material) menunggu persetujuan Lapangan
-  { module: 'project-change', action: 'read',    label: 'Lihat pengajuan perubahan data project' },
-  { module: 'project-change', action: 'request', label: 'Ajukan perubahan data project — ditulis setelah disetujui Lapangan (Admin)' },
-  { module: 'project-change', action: 'approve', label: 'Setujui/tolak pengajuan perubahan data project (Lapangan)' },
+  // Kasbon karyawan tetap (26 Nov 2026): Admin mengajukan, Finance menyetujui = dana cair
+  { module: 'cash-advance', action: 'read',    label: 'Lihat kasbon karyawan dan sisa utangnya' },
+  { module: 'cash-advance', action: 'create',  label: 'Ajukan dan batalkan kasbon karyawan (Admin)' },
+  { module: 'cash-advance', action: 'approve', label: 'Setujui/tolak/void kasbon (Finance) — menjurnal piutang karyawan' },
+  // Akses tahapan (21 Des 2026, menggantikan project-change:*): Admin mengajukan akses ke satu
+  // tahapan; setelah Lapangan setuju, Admin menulis langsung data lapangan tahapan itu
+  { module: 'stage-access', action: 'read',    label: 'Lihat pengajuan & akses tahapan' },
+  { module: 'stage-access', action: 'request', label: 'Ajukan/lepas akses ke data lapangan satu tahapan (Admin)' },
+  { module: 'stage-access', action: 'approve', label: 'Setujui/tolak/cabut akses tahapan (Lapangan)' },
+  // Rekening pekerja harian = data Finance (21 Des 2026, pola F29): tidak tampil ke role lain
+  { module: 'worker-bank',  action: 'read',   label: 'Lihat rekening pekerja harian (Finance)' },
+  { module: 'worker-bank',  action: 'update', label: 'Isi/ubah rekening pekerja harian (Finance)' },
+  // Timesheet rental EXTERNAL oleh Admin (22 Des 2026) — sempit: hanya rental-sheet & batal log rental
+  { module: 'rental-workhour', action: 'create', label: 'Catat & batalkan timesheet unit rental external (Admin)' },
 ];
 
 // Kategori kas Divisi Alat. Data master, bukan data demo — sistem tidak bisa
@@ -251,9 +260,13 @@ const ROLE_PERMISSIONS = {
     'income:read', 'income:create',
     // Admin pemilik master karyawan tetap (F26) — TANPA compensation/payroll: nominal gaji milik Finance (F29)
     'employee:read', 'employee:create', 'employee:update',
-    // Perubahan Admin di dalam project (termasuk data lapangan) DIAJUKAN, bukan langsung
-    // ditulis — dijalankan setelah Divisi Lapangan menyetujui (Approval Center Lapangan)
-    'project-change:read', 'project-change:request',
+    // Admin mengajukan kasbon karyawan — keputusan & pencairan milik Finance
+    'cash-advance:read', 'cash-advance:create',
+    // Data lapangan tahapan (progress, log tenaga kerja, jam kerja, stok) hanya lewat akses
+    // tahapan yang disetujui Lapangan — dijaga stage-access.guard.js
+    'stage-access:read', 'stage-access:request',
+    // Timesheet rental external dicatat Admin (kontrak sewa milik Admin); jam kerja tahapan tetap lewat akses
+    'rental-workhour:create',
   ],
   // Finance hanya menyentuh sisi persetujuan dana, bukan operasional alat
   // `cash:read` dipakai layar approval untuk menampilkan proyeksi saldo setelah
@@ -284,8 +297,12 @@ const ROLE_PERMISSIONS = {
     'income:read', 'income:verify', 'income-payment:create',
     // Finance memutuskan klaim pendapatan alat — cash-in Kas Alat + jurnal alokasi
     'equipment-claim:read', 'equipment-claim:approve',
-    // Finance menggaji karyawan tetap: baca master (dikelola Admin), tetapkan gaji, payroll + jurnal
-    'employee:read', 'compensation:read', 'compensation:create', 'payroll:read', 'payroll:create', 'payroll:pay'],
+    // Finance menggaji karyawan tetap: master karyawan (dikelola bersama Admin), gaji, payroll + jurnal
+    'employee:read', 'employee:create', 'employee:update', 'compensation:read', 'compensation:create', 'payroll:read', 'payroll:create', 'payroll:pay',
+    // Finance memutuskan kasbon (= mencairkan, bukti wajib) — tidak mengajukan
+    'cash-advance:read', 'cash-advance:approve',
+    // Rekening pekerja harian hanya terlihat & diisi Finance
+    'worker-bank:read', 'worker-bank:update'],
   // Divisi Alat pemilik master alat; workhour hariannya diinput Lapangan
   divisi_alat: [
     'equipment:read', 'equipment:create', 'equipment:update', 'equipment:delete',
@@ -340,8 +357,8 @@ const ROLE_PERMISSIONS = {
     'field-cash:read', 'field-cash:create',
     // Lapangan mengajukan klaim upah, membayar pekerja, lalu mengunggah bukti
     'labor-claim:read', 'labor-claim:create',
-    // Lapangan memutuskan perubahan data project yang diajukan Admin
-    'project-change:read', 'project-change:approve'],
+    // Lapangan memutuskan akses tahapan yang diajukan Admin
+    'stage-access:read', 'stage-access:approve'],
 };
 
 async function main() {

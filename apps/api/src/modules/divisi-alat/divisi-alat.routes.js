@@ -5,7 +5,28 @@ const maintenance = require('./maintenance.controller.js');
 const damage = require('./damage.controller.js');
 const validate = require('../../middleware/validate.js');
 const { authenticate, authorize } = require('../../middleware/auth.js');
-const { changeGate, changeHandler } = require('../project-change/project-change.gate.js');
+const { authorizeStage, stageOf } = require('../stage-access/stage-access.guard.js');
+const prisma = require('../../config/database.js');
+
+// Timesheet rental EXTERNAL dicatat Admin (keputusan 22 Des 2026) lewat permission sempit
+// rental-workhour:create — BUKAN workhour:create, supaya jam kerja tahapan konstruksi tetap
+// hanya lewat akses tahapan. Pemegangnya juga boleh membatalkan log rental (salah input);
+// log yang sudah ditagih tetap ditolak service (assertWorkhourLogUnbilled).
+const RENTAL_WORKHOUR = 'rental-workhour:create';
+const voidByStage = authorizeStage('workhour:update', stageOf.workhourLog);
+const authorizeWorkhourVoid = async (req, res, next) => {
+  const perms = req.user?.permissions ?? [];
+  if (perms.includes(RENTAL_WORKHOUR) && !perms.includes('workhour:update')) {
+    try {
+      const id = Number(req.params.id);
+      const log = Number.isInteger(id) && id > 0
+        ? await prisma.equipmentWorkhourLog.findUnique({ where: { id }, select: { sourceType: true } })
+        : null;
+      if (log?.sourceType === 'external_rental') return next();
+    } catch (err) { return next(err); }
+  }
+  return voidByStage(req, res, next);
+};
 
 const router = Router();
 
@@ -142,7 +163,7 @@ router.delete('/items/:id', authorize('equipment:delete'), validate([idParam]), 
 
 // Role lapangan yang mencatat jam kerja alat di lokasi
 router.post('/workhour-logs',
-  changeGate('workhour.create'),
+  authorizeStage('workhour:create', stageOf.workhourBody),
   validate([
     // equipmentItemId HANYA untuk manual_adjustment. Untuk internal_project dan
     // external_rental dia diturunkan sistem dari alokasi/pool item — service
@@ -177,12 +198,12 @@ router.post('/workhour-logs',
     body('description').optional({ nullable: true }).trim(),
     ...VOID_FIELDS_REJECTED,
   ]),
-  changeHandler('workhour.create', controller.createWorkhourLog));
+  controller.createWorkhourLog);
 
 // Timesheet rental satu unit satu tanggal: semua sesi masuk dalam satu transaksi.
 // totalWorkhour dihitung sistem dari jam mulai/selesai dikurangi jeda.
 router.post('/workhour-logs/rental-sheet',
-  changeGate('workhour.rental-sheet'),
+  authorize('workhour:create', RENTAL_WORKHOUR),
   validate([
     body('equipmentPoolItemId').isInt({ min: 1 }).withMessage('equipmentPoolItemId wajib diisi').toInt(),
     body('workDate').notEmpty().withMessage('Tanggal kerja wajib diisi')
@@ -199,16 +220,16 @@ router.post('/workhour-logs/rental-sheet',
       .withMessage('totalWorkhour dihitung sistem dari jam mulai/selesai — jangan dikirim'),
     body('sessions.*.description').optional({ nullable: true }).trim(),
   ]),
-  changeHandler('workhour.rental-sheet', controller.createRentalSheet));
+  controller.createRentalSheet);
 
 // Log tidak pernah diubah: salah input dibatalkan, lalu dicatat ulang
 router.put('/workhour-logs/:id/void',
-  changeGate('workhour.void'),
+  authorizeWorkhourVoid,
   validate([
     idParam,
     body('reason').trim().notEmpty().withMessage('Alasan pembatalan wajib diisi'),
   ]),
-  changeHandler('workhour.void', controller.voidWorkhourLog));
+  controller.voidWorkhourLog);
 
 router.get('/items/:itemId/workhour-logs',
   authorize('workhour:read'),
@@ -381,8 +402,8 @@ router.post('/maintenance-records',
     body('workhourAtMaintenance').optional({ nullable: true })
       .isFloat({ min: 0 }).withMessage('workhourAtMaintenance tidak boleh negatif').toFloat(),
     body('actionDescription').trim().notEmpty().withMessage('Deskripsi tindakan wajib diisi'),
-    body('performedBy').optional({ nullable: true }).trim()
-      .isLength({ max: 150 }).withMessage('Nama pelaksana maksimal 150 karakter'),
+    // Pelaksana (teks bebas) dibuang Des 2026: tak pernah diisi/dibaca aplikasi.
+    body('performedBy').not().exists().withMessage('performedBy tidak dipakai lagi'),
     body('maintenanceCode').not().exists().withMessage('Nomor maintenance dibuat otomatis oleh sistem'),
   ]),
   maintenance.createRecord);
@@ -479,8 +500,8 @@ router.put('/damage-logs/:id/resolve',
     body('maintenanceType').notEmpty().withMessage('Jenis tindakan wajib dipilih')
       .isIn(MAINTENANCE_TYPES).withMessage(`maintenanceType harus salah satu dari: ${MAINTENANCE_TYPES.join(', ')}`),
     body('actionDescription').trim().notEmpty().withMessage('Deskripsi tindakan wajib diisi'),
-    body('performedBy').optional({ nullable: true }).trim()
-      .isLength({ max: 150 }).withMessage('Nama pelaksana maksimal 150 karakter'),
+    // Pelaksana (teks bebas) dibuang Des 2026: tak pernah diisi/dibaca aplikasi.
+    body('performedBy').not().exists().withMessage('performedBy tidak dipakai lagi'),
     body('maintenanceDate').optional().isISO8601().withMessage('maintenanceDate harus format tanggal YYYY-MM-DD'),
     // Menyelesaikan kerusakan TIDAK boleh mereset jadwal servis: reset perawatan
     // rutin adalah aksi manual terpisah, dan aspek perawatan tidak bisa menumpang

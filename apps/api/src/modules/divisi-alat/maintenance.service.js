@@ -563,7 +563,6 @@ const shapeRecord = (record) => ({
   maintenanceDate: toDateOnly(record.maintenanceDate),
   workhourAtMaintenance: toNumber(record.workhourAtMaintenance),
   actionDescription: record.actionDescription,
-  performedBy: record.performedBy,
   status: record.status,
   createdAt: record.createdAt,
   createdBy: record.createdByUser
@@ -619,7 +618,7 @@ const getRecordById = async (id) => shapeRecord(await findRecordOrFail(id));
 const createRecord = async (payload, userId) => {
   const {
     equipmentItemId, maintenanceSettingId, damageLogId, purchaseRequestId,
-    maintenanceType, maintenanceDate, workhourAtMaintenance, actionDescription, performedBy,
+    maintenanceType, maintenanceDate, workhourAtMaintenance, actionDescription,
   } = payload;
 
   const item = await findItemOrFail(equipmentItemId);
@@ -653,7 +652,6 @@ const createRecord = async (payload, userId) => {
         // Default ke jam alat saat ini supaya titik servis terekam walau tidak diisi
         workhourAtMaintenance: workhourAtMaintenance ?? item.totalWorkhour,
         actionDescription,
-        performedBy,
         createdBy: userId,
       },
       include: recordInclude,

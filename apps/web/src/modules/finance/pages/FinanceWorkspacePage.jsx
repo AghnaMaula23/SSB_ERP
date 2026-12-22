@@ -15,6 +15,8 @@ import GeneralLedgerPage from './GeneralLedgerPage.jsx';
 import ManualExpensePage from './ManualExpensePage.jsx';
 import ClosingPage from './ClosingPage.jsx';
 import RevenueVerificationPage from './RevenueVerificationPage.jsx';
+import EmployeeListPage from '../../admin/employees/pages/EmployeeListPage.jsx';
+import EmployeeFormPage from '../../admin/employees/pages/EmployeeFormPage.jsx';
 
 // Layar periksa per antrean. Kas lapangan & klaim upah memakai layar Admin dengan stage finance.
 const DETAIL = {
@@ -41,6 +43,12 @@ export default function FinanceWorkspacePage({ route, onNavigate, onBackToModule
   else if (selection.section === 'gl') content = <GeneralLedgerPage key={route} />;
   else if (selection.section === 'pengeluaran') content = <ManualExpensePage key={route} />;
   else if (selection.section === 'tutup-buku') content = <ClosingPage key={route} />;
+  else if (selection.section === 'karyawan') {
+    const backToList = (text) => { setFlash({ route: 'finance/karyawan', text }); onNavigate('finance/karyawan'); };
+    content = selection.recordId || selection.tab === 'new'
+      ? <EmployeeFormPage key={route} basePath="finance/karyawan" employeeId={selection.recordId} onCancel={() => onNavigate('finance/karyawan')} onSaved={backToList} />
+      : <EmployeeListPage key={route} basePath="finance/karyawan" division="Divisi Finance" initialNotice={flash.route === route ? flash.text : ''} />;
+  }
   else if (selection.recordId) {
     const Detail = DETAIL[selection.tab];
     content = <Detail key={route} recordId={selection.recordId} onDone={backWithNotice} />;

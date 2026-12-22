@@ -85,6 +85,11 @@ function isKnownRoute(route) {
     parseAccountRoute(route) !== null;
 }
 
+function unknownRouteNotice(route) {
+  if (route === 'login' || isKnownRoute(route) || !localStorage.getItem('token')) return '';
+  return `Halaman "#/${route}" tidak ditemukan atau alamatnya sudah berubah, jadi Anda dialihkan ke pilihan divisi.`;
+}
+
 function AppLoading() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
@@ -98,6 +103,8 @@ function AppRoutes() {
   const [user, setUser] = useState(readStoredUser);
   const [authStatus, setAuthStatus] = useState(() => (localStorage.getItem('token') ? 'checking' : 'anonymous'));
   const [maintenanceNotice, setMaintenanceNotice] = useState('');
+  // Alamat tak dikenal dialihkan ke pilihan divisi (effect di bawah); pesannya ditampilkan di sana.
+  const [routeNotice, setRouteNotice] = useState(() => unknownRouteNotice(getInitialRoute()));
 
   const navigate = useCallback((nextRoute) => {
     const cleanRoute = String(nextRoute).replace(/^#?\/?/, '').split('?')[0].replace(/\/+$/, '');
@@ -105,7 +112,12 @@ function AppRoutes() {
   }, []);
 
   useEffect(() => {
-    const handleHashChange = () => setRoute(getInitialRoute());
+    const handleHashChange = () => {
+      const nextRoute = getInitialRoute();
+      setRoute(nextRoute);
+      // Pesan bertahan saat dialihkan ke 'modules', hilang begitu pindah ke halaman lain.
+      if (nextRoute !== 'modules') setRouteNotice(unknownRouteNotice(nextRoute));
+    };
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
@@ -174,7 +186,7 @@ function AppRoutes() {
   if (authStatus === 'checking' || (authStatus !== 'authenticated' && route !== 'login')) return <AppLoading />;
   if (authStatus === 'authenticated' && route === 'login') return <AppLoading />;
   if (route === 'login') return <Login onLoginSuccess={({ user: loggedInUser }) => { setUser(loggedInUser); setAuthStatus('authenticated'); navigate('modules'); }} />;
-  if (route === 'modules') return <ModuleSelection user={user || {}} onSelectModule={navigate} onSignOut={signOut} />;
+  if (route === 'modules') return <ModuleSelection user={user || {}} notice={routeNotice} onDismissNotice={() => setRouteNotice('')} onSelectModule={navigate} onSignOut={signOut} />;
   if (route === 'alat/items') return <ItemsPage onBackToModules={() => navigate('modules')} onSignOut={signOut} onViewDetails={(itemId) => navigate(`alat/items/${itemId}`)} />;
   if (route === 'alat/items/register') return <RegisterItemPage onBackToItems={() => navigate('alat/items')} onBackToModules={() => navigate('modules')} onSignOut={signOut} />;
   if (route.startsWith('alat/items/')) return <ItemDetailPage key={route} itemId={route.split('/')[2]} onBackToItems={() => navigate('alat/items')} onBackToModules={() => navigate('modules')} onSignOut={signOut} />;

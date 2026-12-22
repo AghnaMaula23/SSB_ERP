@@ -107,13 +107,25 @@ const findProjectOrFail = async (id) => {
 };
 
 /** Unggah 1..n foto/scan surat ke kontrak supply. Balikan: daftar surat terkini. */
+const countLetters = (client, projectId) => client.externalSupplyProjectFile.count({
+  where: { externalSupplyProjectId: projectId, file: { status: 'active' } },
+});
+
+const assertLetterRoom = (count, adding) => {
+  if (count + adding > MAX_LETTERS) throw httpError(`Maksimal ${MAX_LETTERS} file surat per kontrak (sudah ada ${count})`, 400);
+};
+
 const addLetters = async (projectId, uploads, userId) => {
   await findProjectOrFail(projectId);
-  const count = await prisma.externalSupplyProjectFile.count({ where: { externalSupplyProjectId: projectId, file: { status: 'active' } } });
-  if (count + uploads.length > MAX_LETTERS) throw httpError(`Maksimal ${MAX_LETTERS} file surat per kontrak (sudah ada ${count})`, 400);
+  // Cek awal: tolak sebelum file diunggah ke storage
+  assertLetterRoom(await countLetters(prisma, projectId), uploads.length);
 
-  await fileService.withUploadedFiles(uploads, { prefix: LETTER_PREFIX, userId }, (tx, files) =>
-    tx.externalSupplyProjectFile.createMany({ data: files.map((f) => ({ externalSupplyProjectId: projectId, fileId: f.id })) }));
+  await fileService.withUploadedFiles(uploads, { prefix: LETTER_PREFIX, userId }, async (tx, files) => {
+    // Cek ulang di bawah kunci baris kontrak: dua unggahan bersamaan tidak bisa sama-sama lolos batas
+    await tx.$queryRaw`SELECT id FROM external_supply_projects WHERE id = ${projectId} FOR UPDATE`;
+    assertLetterRoom(await countLetters(tx, projectId), files.length);
+    return tx.externalSupplyProjectFile.createMany({ data: files.map((f) => ({ externalSupplyProjectId: projectId, fileId: f.id })) });
+  });
   return listLetters(projectId);
 };
 

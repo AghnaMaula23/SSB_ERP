@@ -167,7 +167,6 @@ const getById = async (id) => {
       maintenanceType: r.maintenanceType,
       maintenanceDate: toDateOnly(r.maintenanceDate),
       actionDescription: r.actionDescription,
-      performedBy: r.performedBy,
       workhourAtMaintenance: toNumber(r.workhourAtMaintenance),
       status: r.status,
     })),
@@ -280,7 +279,7 @@ const resolve = async (id, payload, userId) => {
     throw httpError(`Laporan berstatus "${log.status}" tidak bisa diselesaikan`, 409);
   }
 
-  const { maintenanceType, actionDescription, performedBy, maintenanceDate } = payload;
+  const { maintenanceType, actionDescription, maintenanceDate } = payload;
 
   const workDate = maintenanceDate
     ? assertNotFuture(maintenanceDate, 'Tanggal pengerjaan')
@@ -310,7 +309,6 @@ const resolve = async (id, payload, userId) => {
         maintenanceDate: workDate,
         workhourAtMaintenance: item.totalWorkhour,
         actionDescription,
-        performedBy,
         createdBy: userId,
       },
     });

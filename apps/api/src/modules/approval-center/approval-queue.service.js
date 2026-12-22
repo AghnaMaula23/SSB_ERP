@@ -28,6 +28,7 @@ const QUEUES = [
   { sourceType: 'labor_payment_proof', stage: 'finance', permission: 'labor-claim:approve', actions: ['validate', 'reject'] },
   { sourceType: 'income_record', stage: 'finance', permission: 'income:verify', actions: ['verify', 'reject'] },
   { sourceType: 'equipment_income_claim', stage: 'finance', permission: 'equipment-claim:approve', actions: ['approve', 'reject'] },
+  { sourceType: 'cash_advance', stage: 'finance', permission: 'cash-advance:approve', actions: ['approve', 'reject'] },
 ];
 
 const SOURCE_TYPES = [...new Set(QUEUES.map((q) => q.sourceType))];
