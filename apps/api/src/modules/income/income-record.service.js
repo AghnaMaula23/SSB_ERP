@@ -340,6 +340,17 @@ const suggestedRentalRates = async (rentalId) => {
   return rates;
 };
 
+/**
+ * Harga satuan per material di PO klien (item kontrak supply). Keputusan A (22 Des 2026):
+ * harga jual ditentukan saat kontrak dibuat, pengiriman bertahap — tarif tagihan yang beda dari
+ * harga PO, atau material yang tidak ada di PO, wajib `rateNotes`. Kontrak tanpa item sama
+ * sekali (data lama) dan item tanpa harga tetap bebas seperti F14.
+ */
+const contractPrices = async (client, supplyId) => {
+  const rows = await client.externalSupplyProjectItem.findMany({ where: { externalSupplyProjectId: supplyId }, select: { materialTypeId: true, unitPrice: true } });
+  return { hasItems: rows.length > 0, prices: new Map(rows.map((r) => [r.materialTypeId, r.unitPrice === null ? null : toNumber(r.unitPrice)])) };
+};
+
 // ------------------------------------------------------------
 // READ
 // ------------------------------------------------------------
@@ -369,11 +380,17 @@ const billable = async (query) => {
     }
     return { ...base, units: [...units.values()] };
   }
-  const receipts = await supplyReceipts(prisma, ctx.id, period);
+  const [receipts, { hasItems, prices }] = await Promise.all([supplyReceipts(prisma, ctx.id, period), contractPrices(prisma, ctx.id)]);
   const materials = new Map();
   for (const r of receipts) {
     const m = r.materialDelivery.materialRequestItem.materialType;
-    if (!materials.has(m.id)) materials.set(m.id, { materialTypeId: m.id, materialCode: m.materialCode, materialName: m.materialName, unit: m.unit, totalQuantity: 0, receipts: [] });
+    if (!materials.has(m.id)) {
+      materials.set(m.id, { materialTypeId: m.id, materialCode: m.materialCode, materialName: m.materialName, unit: m.unit,
+        suggestedRate: prices.get(m.id) ?? null,
+        // FE: isian rateNotes wajib bila tarif ≠ suggestedRate, atau material ini di luar PO
+        inContract: !hasItems || prices.has(m.id),
+        totalQuantity: 0, receipts: [] });
+    }
     const g = materials.get(m.id);
     g.receipts.push({ id: r.id, receiptCode: r.receiptCode, deliveryCode: r.materialDelivery.deliveryCode, receivedAt: r.receivedAt, acceptedQuantity: toNumber(r.acceptedQuantity) });
     g.totalQuantity = round2(g.totalQuantity + toNumber(r.acceptedQuantity));
@@ -485,6 +502,18 @@ const buildContent = async (tx, ctx, period, payloadItems, excludeId) => {
     throw httpError(`Penerimaan ${invalid.join(', ')} tidak bisa ditagih: bukan milik kontrak ini, di luar periode, dibatalkan, atau sudah ada di tagihan aktif lain`, 409);
   }
   assertSingleRate(groupRates(payloadItems.map((i) => [found.get(i.materialReceiptId).materialDelivery.materialRequestItem.materialType.materialName, i.unitRate])), 'Material');
+  const { hasItems, prices } = await contractPrices(tx, ctx.id);
+  for (const i of payloadItems) {
+    if (i.rateNotes?.trim()) continue;
+    const material = found.get(i.materialReceiptId).materialDelivery.materialRequestItem.materialType;
+    if (hasItems && !prices.has(material.id)) {
+      throw httpError(`${material.materialName} tidak ada di item kontrak (PO klien) — rateNotes wajib diisi`, 400);
+    }
+    const price = prices.get(material.id);
+    if (price != null && price !== i.unitRate) {
+      throw httpError(`Tarif ${material.materialName} berbeda dari harga PO kontrak (${price}) — rateNotes wajib diisi`, 400);
+    }
+  }
   return { snapshot: {}, items: payloadItems.map((i) => ({ materialReceiptId: i.materialReceiptId, unitRate: i.unitRate, rateNotes: i.rateNotes?.trim() || null })) };
 };
 

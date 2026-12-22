@@ -1054,3 +1054,14 @@ Ditemukan saat review 9bfb06c. API **sudah lengkap**, FE belum punya isiannya:
   `missingRate`; `KasRequestPendapatanPage.jsx` sudah menyuruh "isi tarif per jam di master alat" padahal isiannya belum ada),
   dan setiap tagihan rental wajib `rateNotes` karena tidak ada tarif default untuk dibandingkan.
 
+## E43. Harga PO kontrak supply jadi acuan tarif tagihan (22 Desember 2026)
+
+Keputusan pemilik (A): klien memesan daftar material + jumlah tetap; harga ditentukan saat kontrak/PO dibuat,
+pengiriman bertahap. `unitPrice` item kontrak supply = harga jual di PO **per kontrak** (bukan master harga).
+- `GET /api/income-records/billable` (supply): per material kini ada `suggestedRate` (harga PO, null kalau kosong /
+  di luar PO) dan `inContract`. **Isi otomatis** tarif dengan `suggestedRate`.
+- `POST/PUT /api/income-records` supply: `rateNotes` **WAJIB** (400) kalau tarif ≠ harga PO, atau material
+  `inContract: false`. Tampilkan isian "Alasan tarif" seperti tagihan rental (`IncomeFormPage.jsx` `needsNote`).
+- Kontrak tanpa item / item tanpa harga: bebas seperti sebelumnya.
+- Form kontrak supply: label `unitPrice` sebaiknya "Harga satuan di PO klien" — angka ini kini dipakai tagihan.
+
