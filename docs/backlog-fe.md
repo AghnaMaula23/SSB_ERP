@@ -1041,3 +1041,16 @@ Keputusan pemilik: rekening pekerja = data Finance (pola F29 nominal gaji — di
 - Finance mengisi lewat `PUT /api/workers/:id/bank-account { bankName, accountNumber, accountName }`
   (`worker-bank:update`) — perlu layar/aksi di sisi Finance (mis. dari daftar pekerja atau detail klaim upah).
 
+## E42. Tarif per jam alat belum bisa diisi dari FE (21 Desember 2026)
+
+Ditemukan saat review 9bfb06c. API **sudah lengkap**, FE belum punya isiannya:
+- `POST /api/equipment/items` dan `PUT /api/equipment/items/:id` (`equipment:create`/`equipment:update`, Divisi Alat)
+  menerima `defaultHourlyRate` (angka ≥ 0, boleh null) dan `rateNotes` (teks). `rateUpdatedAt` diisi sistem — hanya
+  bergerak kalau nominal berubah; jangan dikirim.
+- Respons item sudah memuat `defaultHourlyRate`, `rateNotes`, `rateUpdatedAt`.
+- **Tambahkan** "Tarif per jam (Rp)" + "Catatan tarif" di `RegisterItemModal.jsx` dan form ubah di `ItemDetailPage.jsx`
+  (payload `handleSave` sekarang hanya `brand`/`model`/`equipmentTypeId`); tampilkan "Tarif terakhir diubah" dari `rateUpdatedAt`.
+- **Kenapa penting:** tanpa tarif, jam kerja alat di project KONSTRUKSI tidak bisa diklaim Divisi Alat (F19 — unit masuk
+  `missingRate`; `KasRequestPendapatanPage.jsx` sudah menyuruh "isi tarif per jam di master alat" padahal isiannya belum ada),
+  dan setiap tagihan rental wajib `rateNotes` karena tidak ada tarif default untuk dibandingkan.
+
