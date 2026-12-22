@@ -2540,13 +2540,13 @@ const swaggerSpec = {
     '/workers': {
       get: {
         tags: ['Pekerja'], summary: 'List master pekerja',
-        description: 'Permission: worker:read. Master GLOBAL — pekerja yang sama dipakai lintas tahapan & project. `search` mencocokkan nama, kode, atau NIK.',
+        description: 'Permission: worker:read. Master GLOBAL — pekerja yang sama dipakai lintas tahapan & project. `search` mencocokkan nama, kode, atau NIK. `bankName`/`accountNumber`/`accountName` HANYA ada di respons untuk pemegang `worker-bank:read` (Finance; super_admin baca) — untuk role lain field-nya tidak dikirim sama sekali (21 Des 2026, pola F29).',
         parameters: [{ $ref: '#/components/parameters/PageParam' }, { $ref: '#/components/parameters/LimitParam' }, { $ref: '#/components/parameters/SearchParam' }],
         responses: { 200: { description: 'Paginated Worker' } },
       },
       post: {
         tags: ['Pekerja'], summary: 'Daftarkan pekerja',
-        description: 'Permission: worker:create (Admin, Lapangan). Cukup `fullName` — pekerja sekali-datang bisa dibuat langsung dari layar input log (P6). `workerCode` dibuat sistem (ditolak kalau dikirim). NIK opsional, 16 digit, unik di antara yang terisi (409).',
+        description: 'Permission: worker:create (Admin, Lapangan). Cukup `fullName` — pekerja sekali-datang bisa dibuat langsung dari layar input log (P6). `workerCode` dibuat sistem (ditolak kalau dikirim). NIK opsional, 16 digit, unik di antara yang terisi (409). Rekening TIDAK diterima di sini (400) — diisi Finance lewat `PUT /workers/{id}/bank-account`.',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['fullName'], properties: {
           fullName: { type: 'string', maxLength: 150 }, idNumber: { type: 'string', pattern: '^[0-9]{16}$' }, phone: { type: 'string', maxLength: 30 },
           defaultRole: { type: 'string', maxLength: 100 }, joinedAt: { type: 'string', format: 'date', description: 'Tidak di masa depan' }, notes: { type: 'string' },
@@ -2574,6 +2574,17 @@ const swaggerSpec = {
         tags: ['Pekerja'], summary: 'Hapus pekerja (salah input)',
         description: 'Permission: worker:delete (Admin). Hanya kalau belum punya penugasan maupun baris log — selain itu 409.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'Dihapus' }, 409: { description: 'Sudah punya penugasan / tercatat di log' } },
+      },
+    },
+    '/workers/{id}/bank-account': {
+      put: {
+        tags: ['Pekerja'], summary: 'Isi/ubah rekening pekerja (Finance)',
+        description: 'Permission: worker-bank:update (Finance). Rekening = acuan transfer upah di luar sistem. Field opsional; string kosong/null mengosongkan. Respons Worker lengkap dengan rekening.',
+        parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: {
+          bankName: { type: 'string', nullable: true, maxLength: 100 }, accountNumber: { type: 'string', nullable: true, maxLength: 50 }, accountName: { type: 'string', nullable: true, maxLength: 150 },
+        } } } } },
+        responses: { 200: { description: 'Worker + rekening' }, 403: { description: 'Bukan Finance' }, 404: { description: 'Tidak ditemukan' } },
       },
     },
     '/worker-assignments': {
@@ -2829,7 +2840,7 @@ const swaggerSpec = {
     '/labor-wage-claims/{id}': {
       get: {
         tags: ['Upah Pekerja'], summary: 'Detail klaim',
-        description: 'Permission: labor-claim:read. Header + keputusan Admin/Finance + `items[]` snapshot (`workDate`, `dailyLaborLogItemId`, `workerCode`, `workerName`, `workerRole`, `workerType`, `dailyWage`, `overtimeAmount`, `totalWage`) + `advanceDeductions[{ cashAdvanceId, advanceCode, projectWorkerId, workerName, amount }]` (F35) + `perWorker` (rekap per orang: hari, upah, lembur, total, `advanceDeduction`, `netWage`) + `paymentProofs[]` + `totalAmount`, `advanceDeductionTotal`, `netAmount` (= total − kasbon, yang diserahkan ke pekerja), `paidAmount`, `difference` (dihitung). `paidAmount` = bukti `validated`; `paidAmount` & `difference` null selama belum lunas. `difference` = netAmount − paidAmount (negatif = dibayar lebih). Klaim ditolak/dibatalkan melepas potongan kasbonnya.',
+        description: 'Permission: labor-claim:read. Header + keputusan Admin/Finance + `items[]` snapshot (`workDate`, `dailyLaborLogItemId`, `workerCode`, `workerName`, `workerRole`, `workerType`, `dailyWage`, `overtimeAmount`, `totalWage`) + `advanceDeductions[{ cashAdvanceId, advanceCode, projectWorkerId, workerName, amount }]` (F35) + `perWorker` (rekap per orang: hari, upah, lembur, total, `advanceDeduction`, `netWage`; plus `bankName`/`accountNumber`/`accountName` dari master pekerja HANYA untuk pemegang `worker-bank:read`) + `paymentProofs[]` + `totalAmount`, `advanceDeductionTotal`, `netAmount` (= total − kasbon, yang diserahkan ke pekerja), `paidAmount`, `difference` (dihitung). `paidAmount` = bukti `validated`; `paidAmount` & `difference` null selama belum lunas. `difference` = netAmount − paidAmount (negatif = dibayar lebih). Klaim ditolak/dibatalkan melepas potongan kasbonnya.',
         parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'integer' } }], responses: { 200: { description: 'Detail' }, 404: { description: 'Tidak ditemukan' } },
       },
     },

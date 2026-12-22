@@ -3,6 +3,10 @@ const { success, created, paginated } = require('../../utils/response.js');
 // tidak berfungsi di Express 5. Lihat utils/query.js.
 const { pageParams, numQuery, boolQuery } = require('../../utils/query.js');
 const service = require('./labor-wage-claim.service.js');
+const { canSeeBank } = require('./worker.service.js');
+
+// Rekening tujuan transfer per pekerja hanya untuk Finance (worker-bank:read)
+const view = (req, detail) => (canSeeBank(req.user) ? detail : service.redactBank(detail));
 
 const list = async (req, res, next) => {
   try {
@@ -18,37 +22,37 @@ const list = async (req, res, next) => {
 
 const detail = async (req, res, next) => {
   try {
-    return success(res, await service.getById(req.params.id));
+    return success(res, view(req, await service.getById(req.params.id)));
   } catch (err) { next(err); }
 };
 
 const create = async (req, res, next) => {
   try {
-    return created(res, await service.create(req.body, req.user.id), 'Klaim upah diajukan');
+    return created(res, view(req, await service.create(req.body, req.user.id)), 'Klaim upah diajukan');
   } catch (err) { next(err); }
 };
 
 const cancel = async (req, res, next) => {
   try {
-    return success(res, await service.cancel(req.params.id, req.body, req.user.id), 'Klaim upah dibatalkan');
+    return success(res, view(req, await service.cancel(req.params.id, req.body, req.user.id)), 'Klaim upah dibatalkan');
   } catch (err) { next(err); }
 };
 
 const validate = async (req, res, next) => {
   try {
-    return success(res, await service.validate(req.params.id, req.body, req.user.id), 'Klaim upah diteruskan ke Finance');
+    return success(res, view(req, await service.validate(req.params.id, req.body, req.user.id)), 'Klaim upah diteruskan ke Finance');
   } catch (err) { next(err); }
 };
 
 const approve = async (req, res, next) => {
   try {
-    return success(res, await service.approve(req.params.id, req.body, req.user.id), 'Klaim upah disetujui');
+    return success(res, view(req, await service.approve(req.params.id, req.body, req.user.id)), 'Klaim upah disetujui');
   } catch (err) { next(err); }
 };
 
 const reject = async (req, res, next) => {
   try {
-    return success(res, await service.reject(req.params.id, req.body, req.user), 'Klaim upah ditolak');
+    return success(res, view(req, await service.reject(req.params.id, req.body, req.user)), 'Klaim upah ditolak');
   } catch (err) { next(err); }
 };
 

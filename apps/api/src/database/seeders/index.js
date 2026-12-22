@@ -170,6 +170,9 @@ const PERMISSIONS = [
   { module: 'stage-access', action: 'read',    label: 'Lihat pengajuan & akses tahapan' },
   { module: 'stage-access', action: 'request', label: 'Ajukan/lepas akses ke data lapangan satu tahapan (Admin)' },
   { module: 'stage-access', action: 'approve', label: 'Setujui/tolak/cabut akses tahapan (Lapangan)' },
+  // Rekening pekerja harian = data Finance (21 Des 2026, pola F29): tidak tampil ke role lain
+  { module: 'worker-bank',  action: 'read',   label: 'Lihat rekening pekerja harian (Finance)' },
+  { module: 'worker-bank',  action: 'update', label: 'Isi/ubah rekening pekerja harian (Finance)' },
 ];
 
 // Kategori kas Divisi Alat. Data master, bukan data demo — sistem tidak bisa
@@ -293,7 +296,9 @@ const ROLE_PERMISSIONS = {
     // Finance menggaji karyawan tetap: master karyawan (dikelola bersama Admin), gaji, payroll + jurnal
     'employee:read', 'employee:create', 'employee:update', 'compensation:read', 'compensation:create', 'payroll:read', 'payroll:create', 'payroll:pay',
     // Finance memutuskan kasbon (= mencairkan, bukti wajib) — tidak mengajukan
-    'cash-advance:read', 'cash-advance:approve'],
+    'cash-advance:read', 'cash-advance:approve',
+    // Rekening pekerja harian hanya terlihat & diisi Finance
+    'worker-bank:read', 'worker-bank:update'],
   // Divisi Alat pemilik master alat; workhour hariannya diinput Lapangan
   divisi_alat: [
     'equipment:read', 'equipment:create', 'equipment:update', 'equipment:delete',

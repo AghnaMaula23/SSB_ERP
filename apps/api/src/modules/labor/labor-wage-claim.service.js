@@ -277,6 +277,12 @@ const list = async ({ page = 1, limit = 20, subProjectId, status, paid }) => {
 
 const getById = async (id) => shapeDetail(await findOrFail(id));
 
+/** Rekening pekerja di `perWorker` hanya untuk Finance (worker-bank:read) — controller yang memanggil. */
+const redactBank = (detail) => ({
+  ...detail,
+  perWorker: detail.perWorker.map(({ bankName, accountNumber, accountName, ...rest }) => rest),
+});
+
 // ============================================================
 // AJUKAN & BATAL
 // ============================================================
@@ -431,5 +437,4 @@ const reject = async (id, { notes }, user) => {
 // bukti bayar; LOG_IN_ACTIVE_CLAIM dipakai juga syarat penutupan tahapan
 module.exports = {
   list, getById, create, cancel, validate, approve, reject,
-  activeClaimsOfLogs, assertLogUnclaimed, claimTotalsOf, ACTIVE_STATUSES, LOG_IN_ACTIVE_CLAIM,
-};
+  activeClaimsOfLogs, assertLogUnclaimed, claimTotalsOf, ACTIVE_STATUSES, LOG_IN_ACTIVE_CLAIM, redactBank };

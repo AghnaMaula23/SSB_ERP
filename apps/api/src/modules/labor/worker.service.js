@@ -9,7 +9,11 @@ const { toNumber, toDateOnly, coerceDates, pickWritable, shapeActor, ACTOR_SELEC
 // docs/skema-tenaga-kerja-harian.md). Identitas saja: upah milik penugasan.
 // ============================================================
 
-const WRITABLE_FIELDS = ['fullName', 'idNumber', 'phone', 'defaultRole', 'joinedAt', 'bankName', 'accountNumber', 'accountName', 'notes'];
+const WRITABLE_FIELDS = ['fullName', 'idNumber', 'phone', 'defaultRole', 'joinedAt', 'notes'];
+// Rekening pekerja = data Finance (keputusan 21 Des 2026, pola F29): hanya pemegang
+// worker-bank:read yang melihatnya, hanya worker-bank:update yang mengisinya.
+const BANK_FIELDS = ['bankName', 'accountNumber', 'accountName'];
+const canSeeBank = (user) => Boolean(user?.permissions?.includes('worker-bank:read'));
 
 /** Lama kerja dalam tahun penuh — dihitung, tidak disimpan (basi besok pagi). */
 const yearsSince = (date) => {
@@ -21,7 +25,7 @@ const yearsSince = (date) => {
   return Math.max(years, 0);
 };
 
-const shapeWorker = (row) => ({
+const shapeWorker = (row, { canSeeBank: withBank = false } = {}) => ({
   id: row.id,
   workerCode: row.workerCode,
   fullName: row.fullName,
@@ -30,10 +34,8 @@ const shapeWorker = (row) => ({
   defaultRole: row.defaultRole,
   joinedAt: toDateOnly(row.joinedAt),
   yearsOfService: yearsSince(row.joinedAt),
-  // Rekening = acuan transfer upah di luar sistem
-  bankName: row.bankName,
-  accountNumber: row.accountNumber,
-  accountName: row.accountName,
+  // Rekening = acuan transfer upah di luar sistem — hanya untuk Finance
+  ...(withBank && { bankName: row.bankName, accountNumber: row.accountNumber, accountName: row.accountName }),
   notes: row.notes,
   createdBy: shapeActor(row.createdByUser),
   createdAt: row.createdAt,
@@ -51,7 +53,7 @@ const findOrFail = async (id, client = prisma) => {
 /** Teks bebas dirapikan; string kosong = dikosongkan. */
 const normalize = (payload) => {
   const data = pickWritable(payload, WRITABLE_FIELDS);
-  for (const key of ['fullName', 'idNumber', 'phone', 'defaultRole', 'bankName', 'accountNumber', 'accountName', 'notes']) {
+  for (const key of ['fullName', 'idNumber', 'phone', 'defaultRole', 'notes']) {
     if (typeof data[key] === 'string') data[key] = data[key].trim() || null;
   }
   if (data.joinedAt) assertNotFuture(data.joinedAt, 'Tanggal bergabung');
@@ -65,7 +67,7 @@ const assertIdNumberFree = async (idNumber, exceptId = null) => {
   if (other) throw httpError(`NIK ${idNumber} sudah terdaftar atas nama ${other.fullName} (${other.workerCode})`, 409);
 };
 
-const list = async ({ page = 1, limit = 20, search }) => {
+const list = async ({ page = 1, limit = 20, search }, opts = {}) => {
   const term = search?.trim();
   const where = term
     ? { OR: [
@@ -78,11 +80,11 @@ const list = async ({ page = 1, limit = 20, search }) => {
     prisma.projectWorker.findMany({ where, include: INCLUDE, orderBy: { fullName: 'asc' }, skip: (page - 1) * limit, take: limit }),
     prisma.projectWorker.count({ where }),
   ]);
-  return { data: rows.map(shapeWorker), total, page, limit };
+  return { data: rows.map((r) => shapeWorker(r, opts)), total, page, limit };
 };
 
 /** Detail + riwayat penugasan + rekap log per tahapan ("kerja berapa hari di mana"). */
-const getById = async (id) => {
+const getById = async (id, opts = {}) => {
   const row = await findOrFail(id);
   const { shapeAssignment, ASSIGNMENT_INCLUDE } = require('./worker-assignment.service.js');
   const [assignments, summary] = await Promise.all([
@@ -100,13 +102,13 @@ const getById = async (id) => {
       GROUP BY l.sub_project_id`,
   ]);
   return {
-    ...shapeWorker(row),
+    ...shapeWorker(row, opts),
     assignments: assignments.map((a) => ({ ...shapeAssignment(a), subProject: a.subProject })),
     laborSummary: summary.map((s) => ({ subProjectId: s.sub_project_id, loggedDays: s.logged_days, totalWage: toNumber(s.total_wage) })),
   };
 };
 
-const create = async (payload, userId) => {
+const create = async (payload, userId, opts = {}) => {
   const data = normalize(payload);
   if (!data.fullName) throw httpError('Nama lengkap wajib diisi', 400);
   await assertIdNumberFree(data.idNumber);
@@ -115,17 +117,26 @@ const create = async (payload, userId) => {
     const workerCode = await nextDocumentNumber(tx, 'PWK');
     return tx.projectWorker.create({ data: { ...data, workerCode, createdBy: userId }, include: INCLUDE });
   });
-  return shapeWorker(row);
+  return shapeWorker(row, opts);
 };
 
 /** Perbaikan nama ikut tampil di log lama (log merujuk master, P6) — memang itu tujuannya. */
-const update = async (id, payload) => {
+const update = async (id, payload, opts = {}) => {
   await findOrFail(id);
   const data = normalize(payload);
   if ('fullName' in data && !data.fullName) throw httpError('Nama lengkap tidak boleh dikosongkan', 400);
   await assertIdNumberFree(data.idNumber, id);
   const row = await prisma.projectWorker.update({ where: { id }, data, include: INCLUDE });
-  return shapeWorker(row);
+  return shapeWorker(row, opts);
+};
+
+/** Finance mengisi/mengubah rekening (worker-bank:update). String kosong = dikosongkan. */
+const updateBankAccount = async (id, payload) => {
+  await findOrFail(id);
+  const data = pickWritable(payload, BANK_FIELDS);
+  for (const key of BANK_FIELDS) if (typeof data[key] === 'string') data[key] = data[key].trim() || null;
+  const row = await prisma.projectWorker.update({ where: { id }, data, include: INCLUDE });
+  return shapeWorker(row, { canSeeBank: true });
 };
 
 /** Hanya untuk salah input: pekerja yang sudah punya jejak tidak boleh hilang. */
@@ -147,4 +158,4 @@ const remove = async (id) => {
   return { id };
 };
 
-module.exports = { list, getById, create, update, remove, findOrFail, shapeWorker };
+module.exports = { list, getById, create, update, updateBankAccount, remove, findOrFail, shapeWorker, canSeeBank };

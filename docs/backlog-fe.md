@@ -1031,3 +1031,13 @@ Keputusan: `docs/keputusan-desain-approval-lapangan.md` bagian A. **Endpoint lam
 - Badge "akses berakhir" bila `status=approved` tapi `isActive=false` (tahapan sudah ditutup).
 - Setelah FE pindah: kabari BE untuk DROP tabel `project_change_requests` + permission `project-change:*`.
 
+## E41. Rekening pekerja harian hanya untuk Finance (21 Desember 2026)
+
+Keputusan pemilik: rekening pekerja = data Finance (pola F29 nominal gaji — ditentukan permission, bukan role).
+- `GET /api/workers`, `/api/workers/:id`, dan `perWorker[]` di detail klaim upah: `bankName`/`accountNumber`/`accountName`
+  **tidak dikirim** kecuali user memegang `worker-bank:read` (Finance; super_admin baca). Field-nya hilang, bukan null —
+  sembunyikan kolom rekening & tombol CSV transfer untuk role lain.
+- `POST/PUT /api/workers` **menolak** field rekening (400). Hapus isian rekening dari form pekerja Lapangan/Admin.
+- Finance mengisi lewat `PUT /api/workers/:id/bank-account { bankName, accountNumber, accountName }`
+  (`worker-bank:update`) — perlu layar/aksi di sisi Finance (mis. dari daftar pekerja atau detail klaim upah).
+
